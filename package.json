@@ -1,0 +1,8 @@
+{
+  "name": "pulse-crm",
+  "private": true,
+  "description": "Pulse CRM: static pages + Vercel functions on Neon Postgres",
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0"
+  }
+}

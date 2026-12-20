@@ -111,21 +111,27 @@
     };
   }
 
+  function blank() { return { v: 1, sample: false, clients: [], followups: [], activity: [], approvals: [], read: {}, notified: {}, settings: defaults() }; }
+
   /* ---------- state ---------- */
+  const IS_BROWSER = typeof window !== 'undefined' && typeof document !== 'undefined';
+  const CACHE = 'pulse.cache.v2';
   let S;
   function load() {
-    try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
-    if (!S || S.v !== 1) { S = seed(); persist(); }
+    if (IS_BROWSER && !S) { try { S = JSON.parse(localStorage.getItem(CACHE)); } catch (e) { S = null; } }
+    if (!S || S.v !== 1) S = blank();
+    normalize();
+  }
+  function normalize() {
     const d = defaults();
     S.settings = Object.assign(d, S.settings || {});
     S.settings.jarvis = Object.assign(defaults().jarvis, S.settings.jarvis || {});
     S.settings.jarvis.perms = Object.assign(defaults().jarvis.perms, S.settings.jarvis.perms || {});
     S.read = S.read || {}; S.notified = S.notified || {}; S.approvals = S.approvals || [];
   }
-  function persist() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { console.warn('Could not save', e); } }
+  function persist() { if (!IS_BROWSER) return; try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) { console.warn('Could not save', e); } }
   const subs = new Set();
   function emit() { persist(); subs.forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
-  addEventListener('storage', e => { if (e.key === KEY) { load(); subs.forEach(f => f()); } });
   load();
 
   /* ---------- reads ---------- */
@@ -144,7 +150,7 @@
 
   function addClient(d, first) {
     const c = {
-      id: uid('c'), name: (d.name || '').trim() || 'Untitled client', contact: d.contact || '', phone: d.phone || '', email: d.email || '',
+      id: d.id || uid('c'), name: (d.name || '').trim() || 'Untitled client', contact: d.contact || '', phone: d.phone || '', email: d.email || '',
       category: d.category || 'Other', service: d.service || 'Website', value: Math.max(0, +d.value || 0), source: d.source || 'Referral',
       status: ORDER[d.status] != null ? d.status : 'new', createdAt: Date.now(), updatedAt: Date.now(), wonAt: d.status === 'won' ? Date.now() : null,
       notes: d.notes || '', history: [{ at: Date.now(), from: null, to: ORDER[d.status] != null ? d.status : 'new', by: d.by || 'me' }]
@@ -196,7 +202,7 @@
     let due = +d.due || Date.now() + HOUR;
     const moved = owner === 'jarvis' && respectQuiet(due) !== due;
     if (moved) due = respectQuiet(due);
-    const f = { id: uid('f'), clientId: d.clientId, due, channel: d.channel || 'Call', owner, note: d.note || '', done: false, doneAt: null, outcome: '', doneBy: null, createdAt: Date.now() };
+    const f = { id: d.id || uid('f'), clientId: d.clientId, due, channel: d.channel || 'Call', owner, note: d.note || '', done: false, doneAt: null, outcome: '', doneBy: null, createdAt: Date.now() };
     S.followups.push(f);
     log(d.clientId, d.by || 'me', 'followup', `${f.channel} planned for ${when(due)}${owner === 'jarvis' ? ', assigned to Jarvis' : ''}${moved ? ' (moved out of quiet hours)' : ''}.`);
     if (!silent) emit();
@@ -224,7 +230,13 @@
     if (c) log(c.id, 'me', 'approval', `${yes ? 'Approved' : 'Declined'}: ${a.text}`);
     emit();
   }
-  function setSettings(fn) { fn(S.settings); emit(); }
+  /* setSetting('jarvis.perms.read', true) */
+  function setSetting(path, val) {
+    const k = String(path).split('.'); let o = S.settings;
+    for (let i = 0; i < k.length - 1; i++) { if (!o[k[i]] || typeof o[k[i]] !== 'object') return; o = o[k[i]]; }
+    if (!(k[k.length - 1] in o)) return;
+    o[k[k.length - 1]] = val; emit();
+  }
   function markRead(ids) { (ids || alerts().map(a => a.id)).forEach(i => S.read[i] = 1); emit(); }
 
   /* ---------- alerts ---------- */
@@ -296,17 +308,67 @@
   }
 
   function exportAll() { return JSON.stringify(S, null, 2); }
-  function importAll(json) { const d = JSON.parse(json); if (!d || d.v !== 1 || !Array.isArray(d.clients)) throw new Error('Not a Pulse CRM export'); S = d; load(); persist(); emit(); }
-  function reset(empty) { S = seed(); if (empty) { S.clients = []; S.followups = []; S.activity = []; S.approvals = []; S.sample = false; } emit(); }
+  function importAll(json) { const d = typeof json === 'string' ? JSON.parse(json) : json; if (!d || d.v !== 1 || !Array.isArray(d.clients)) throw new Error('Not a Pulse CRM export'); const keep = S.settings; S = d; if (!S.settings) S.settings = keep; normalize(); emit(); }
+  function reset(empty) { const keep = S.settings; S = empty ? blank() : seed(); S.settings = keep; normalize(); emit(); }
 
   const name = k => (STATUSES.find(s => s.k === k) || { n: k || '—' }).n;
-  window.Store = {
+
+  /* ---------- operations: the only way state changes. Same code runs in the browser and on the server. ---------- */
+  const OPS = { addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset };
+  function applyOp(nm, args) {
+    if (!Object.prototype.hasOwnProperty.call(OPS, nm)) throw new Error('Unknown operation ' + nm);
+    return OPS[nm].apply(null, Array.isArray(args) ? args : []);
+  }
+
+  const Store = {
     STATUSES, ORDER, LISTS, DAY, HOUR, esc, inr, inrFull, time, date, when, rel, sameDay, name,
     get state() { return S; }, on: f => (subs.add(f), () => subs.delete(f)),
     client, clients, followups, nextFollowup, activity, alerts, stats,
-    addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSettings, markRead,
-    jarvis: { queue: jarvisQueue, apply: jarvisApply }, exportAll, importAll, reset
+    jarvis: { queue: jarvisQueue }, exportAll, blank, seed: () => seed(),
+    applyOp, OPS: Object.keys(OPS),
+    _set(state) { S = state; normalize(); },
+    mode: 'local', onError: null
   };
-  /* For Jarvis or any script running in this browser: window.PulseCRM.jarvis.queue() / .apply({...}) */
-  window.PulseCRM = window.Store;
+
+  /* ---------- browser: optimistic local apply, then the server's copy wins ---------- */
+  let version = -1, chain = Promise.resolve(), pending = 0;
+  function remoteCall(nm, args) {
+    pending++;
+    chain = chain.then(() => fetch('api/op', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nm, args }) }))
+      .then(r => { if (r.status === 401) { location.href = 'login.html'; throw new Error('Signed out'); } return r.json().then(j => { if (!r.ok) throw new Error(j.error || 'Save failed'); return j; }); })
+      .then(j => { pending--; version = j.version; if (!pending) { S = j.state; normalize(); emit(); } })
+      .catch(e => { pending--; if (Store.onError) Store.onError('Not saved: ' + e.message); if (!pending) pull(true); });
+  }
+  function wrap(nm, prep) {
+    return function () {
+      const args = [].slice.call(arguments);
+      const out = OPS[nm].apply(null, args);
+      if (Store.mode === 'remote') remoteCall(nm, prep ? prep(args, out) : args);
+      return out;
+    };
+  }
+  Object.keys(OPS).forEach(nm => { Store[nm] = wrap(nm); });
+  Store.addClient = wrap('addClient', (a, c) => { const d = Object.assign({}, a[0], { id: c.id }); return [d, a[1] || null]; });
+  Store.addFollowup = wrap('addFollowup', (a, f) => [Object.assign({}, a[0], { id: f.id }), a[1]]);
+  Store.jarvis.apply = Store.jarvisApply;
+
+  function pull(force) {
+    if (pending && !force) return Promise.resolve();
+    return fetch('api/state' + (force ? '' : '?v=' + version), { credentials: 'same-origin', cache: 'no-store' }).then(r => {
+      if (r.status === 401) { location.href = 'login.html'; return; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json().then(j => { Store.mode = 'remote'; if (j.same || pending) return; version = j.version; S = j.state; normalize(); emit(); });
+    });
+  }
+  if (IS_BROWSER) {
+    const local = location.protocol === 'file:' || /[?&]local\b/.test(location.search);
+    Store.ready = local ? Promise.resolve(goLocal()) : pull(true).catch(() => goLocal());
+    function goLocal() { Store.mode = 'local'; try { const old = JSON.parse(localStorage.getItem(KEY)); if (old && old.v === 1) S = old; } catch (e) {} if (!S.clients.length && !S.followups.length) S = seed(); normalize(); emit(); }
+    setInterval(() => { if (Store.mode === 'remote' && !document.hidden) pull(false).catch(() => {}); }, 20e3);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && Store.mode === 'remote') pull(false).catch(() => {}); });
+    window.Store = Store;
+    /* For Jarvis or any script running in this browser: window.PulseCRM.jarvis.queue() / .apply({...}) */
+    window.PulseCRM = Store;
+  }
+  if (typeof module !== 'undefined' && module.exports) module.exports = Store;
 })();

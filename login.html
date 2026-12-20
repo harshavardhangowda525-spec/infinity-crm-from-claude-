@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse — Sign in</title>
+<link rel="stylesheet" href="assets/pulse.css"><link rel="stylesheet" href="assets/crm.css">
+<style>
+.lg-wrap{min-height:100vh;display:grid;place-items:center;padding:24px}
+.lg-card{width:min(420px,100%);padding:30px}
+.lg-card h1{font-size:28px;letter-spacing:-.8px;margin:18px 0 4px}
+.lg-card p{color:var(--mut);margin-bottom:20px}
+.lg-hero{background:#d4ff58;color:#1b2300;border-radius:22px;padding:16px 18px;margin-bottom:22px;font-size:13px}
+.lg-hero b{display:block;font-size:22px;letter-spacing:-.5px}
+.err{color:var(--neg);font-size:13px;font-weight:650;min-height:20px;margin-top:10px}
+</style>
+</head><body>
+<div class="lg-wrap">
+  <form class="card lg-card" id="f">
+    <span class="brand"><i>◆</i>Pulse</span>
+    <h1>Welcome back</h1>
+    <p>Sign in to your client ledger.</p>
+    <div class="lg-hero"><b>Clients · follow-ups · Jarvis</b>Everything saves to your database and shows on every device.</div>
+    <label class="lbl" for="pw">Password</label>
+    <input class="in" id="pw" type="password" autocomplete="current-password" required autofocus style="background:var(--thbg)">
+    <button class="btn pri" type="submit" style="width:100%;justify-content:center;margin-top:14px;height:44px">Sign in</button>
+    <div class="err" id="err" role="alert"></div>
+  </form>
+</div>
+<script>
+document.getElementById('f').onsubmit=async e=>{
+ e.preventDefault();const err=document.getElementById('err');err.textContent='';
+ const b=e.target.querySelector('button');b.disabled=true;b.textContent='Signing in…';
+ try{const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({password:document.getElementById('pw').value})});
+  if(r.ok){location.href='index.html';return}
+  err.textContent=r.status===401?'That password isn’t right.':'Could not sign in ('+r.status+').';
+ }catch(x){err.textContent='No connection. Try again.'}
+ b.disabled=false;b.textContent='Sign in';
+};
+</script>
+</body></html>

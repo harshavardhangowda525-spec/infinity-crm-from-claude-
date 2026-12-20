@@ -181,18 +181,19 @@
   function askNotifications() {
     if (!('Notification' in window)) { toast('This browser can’t show desktop notifications'); return; }
     Notification.requestPermission().then(p => {
-      S.setSettings(s => s.notify.browser = p === 'granted');
+      S.setSetting('notify.browser', p === 'granted');
       toast(p === 'granted' ? 'Desktop alerts on. Keep a Pulse tab open.' : 'Desktop alerts blocked in the browser settings');
     });
   }
   function notifyDue() {
     const st = S.state; if (!st.settings.notify.browser || !('Notification' in window) || Notification.permission !== 'granted') return;
-    const fresh = S.alerts().filter(a => (a.tag === 'Due soon' || a.tag === 'Overdue' || a.tag === 'Needs you') && !st.notified[a.id]);
+    let seen = {}; try { seen = JSON.parse(localStorage.getItem('pulse.notified')) || {}; } catch (e) {}
+    const fresh = S.alerts().filter(a => (a.tag === 'Due soon' || a.tag === 'Overdue' || a.tag === 'Needs you') && !seen[a.id]);
     fresh.slice(0, 3).forEach(a => {
       const n = new Notification('Pulse · ' + a.tag, { body: a.text.replace(/<[^>]+>/g, ''), tag: a.id });
       n.onclick = () => { focus(); openClient(a.clientId); };
     });
-    if (fresh.length) { fresh.forEach(a => st.notified[a.id] = 1); try { localStorage.setItem('pulse.crm.v1', JSON.stringify(st)); } catch (e) {} const b = $('#bell'); b && (b.classList.remove('ring'), void b.offsetWidth, b.classList.add('ring')); }
+    if (fresh.length) { fresh.forEach(a => seen[a.id] = 1); try { localStorage.setItem('pulse.notified', JSON.stringify(seen)); } catch (e) {} const b = $('#bell'); b && (b.classList.remove('ring'), void b.offsetWidth, b.classList.add('ring')); }
   }
 
   /* ---------- boot ---------- */
@@ -204,8 +205,9 @@
     S.on(() => { const pOn = $('#panel').classList.contains('on'); host.innerHTML = header(); wireHeader(); paintBell(); if (pOn) $('#panel').classList.add('on'); render(); if (drawerKind === 'client') paintClient(); });
     setInterval(() => { paintBell(); notifyDue(); if (o.tick) o.tick(); }, 30e3);
     notifyDue();
+    S.onError = toast;
     const q = new URLSearchParams(location.search);
-    if (q.get('id')) openClient(q.get('id'));
+    if (q.get('id')) (S.ready || Promise.resolve()).then(() => openClient(q.get('id')));
     if (q.get('add') != null) openAdd();
   }
   window.Shell = { init, openClient, openAdd, closeDrawer, toast, stPill, who, dot };

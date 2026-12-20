@@ -18,7 +18,7 @@
       <li class="n-pos"><span class="n-tag">Queue</span><span class="n-tx" id="lq"></span></li>
       <li class="n-pos"><span class="n-tag">Today</span><span class="n-tx" id="lt"></span></li>
       <li class="n-warn"><span class="n-tag">Waiting</span><span class="n-tx" id="lw"></span></li>
-      <li class="n-warn"><span class="n-tag">Server API</span><span class="n-tx">Not deployed yet. Jarvis syncs through this browser for now: export its queue below, import what it did.</span></li>
+      <li class="n-pos"><span class="n-tag">Server API</span><span class="n-tx" id="apiTx"></span></li>
     </ul>
   </section>
   <section class="card s7">
@@ -82,10 +82,11 @@
     <ul class="feed" id="feed"></ul>
   </section>
   <section class="card s5">
-    <div class="ch"><div><h3>Your data</h3><p>Stored in this browser only</p></div></div>
+    <div class="ch"><div><h3>Your data</h3><p id="dataSub"></p></div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="backup">Download backup</button><label class="btn" style="cursor:pointer">Restore backup<input type="file" id="restore" accept="application/json" hidden></label></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" id="sampleBtn">Reload sample data</button><button class="btn" id="clearBtn" style="color:var(--neg)">Start empty</button></div>
-    <p class="hint" style="margin-top:12px">Until the server is set up, clients live in this browser. Download a backup now and then.</p>
+    <div style="margin-top:10px"><a class="btn" href="api/logout">Sign out</a></div>
+    <p class="hint" style="margin-top:12px" id="dataHint"></p>
   </section>
 </div>
 </div>
@@ -116,21 +117,25 @@ function render(){
  if(document.activeElement!==$('#ask'))$('#ask').value=j.askAbove;
  $('#qSum').innerHTML=`<span><b>${q.length}</b> queued</span>`;
  $('#qtab').innerHTML=`<thead><tr><th scope="col">When</th><th scope="col">Client</th><th scope="col">Channel</th><th scope="col">Note</th><th scope="col" class="r">Actions</th></tr></thead><tbody>${q.length?q.map(f=>{const c=S.client(f.clientId);return `<tr><td class="${f.due<now?'neg':''}" style="font-weight:650">${S.when(f.due)}</td><td><b style="cursor:pointer" data-c="${c.id}">${esc(c.name)}</b></td><td>${f.channel}</td><td style="white-space:normal;max-width:260px">${esc(f.note)}</td><td class="r"><button class="mini" data-take="${f.id}">Take it</button></td></tr>`}).join(''):'<tr><td colspan="5" class="empty">Queue is empty</td></tr>'}</tbody>`;
+ const live=S.mode==='remote';
+ $('#apiTx').innerHTML=live?`Live. Jarvis calls <b>${esc(location.origin)}/api/jarvis/queue</b> with its API key. Copy and paste below still works.`:'Offline copy in this browser. Jarvis syncs by copy and paste below.';
+ $('#dataSub').textContent=live?'Saved in your Neon database':'Stored in this browser only';
+ $('#dataHint').textContent=live?'Every change saves to the database and shows on all your devices within ~20 seconds.':'This copy lives in this browser. Download a backup now and then.';
  const fd=S.activity().filter(a=>a.by==='jarvis').slice(0,10);
  $('#feed').innerHTML=fd.length?fd.map(a=>{const c=S.client(a.clientId);return `<li><i class="jarvis">J</i><span><b style="cursor:pointer" data-c="${a.clientId}">${esc(c?c.name:'')}</b> · ${esc(a.text)}<small>${S.when(a.at)}</small></span></li>`}).join(''):'<li><span></span><span class="mut">Nothing yet.</span></li>';
 }
 document.addEventListener('click',e=>{
- const sw=e.target.closest('[data-p]');if(sw){S.setSettings(s=>s.jarvis.perms[sw.dataset.p]=!s.jarvis.perms[sw.dataset.p]);return}
+ const sw=e.target.closest('[data-p]');if(sw){S.setSetting('jarvis.perms.'+sw.dataset.p,!J().perms[sw.dataset.p]);return}
  const c=e.target.closest('[data-c]');if(c&&!e.target.closest('#shell')){Shell.openClient(c.dataset.c);return}
  const t=e.target.closest('[data-take]');if(t){S.reassign(t.dataset.take,'me');Shell.toast('Moved to your list')}
 });
-$('#linked').onclick=()=>S.setSettings(s=>s.jarvis.linked=!s.jarvis.linked);
-$('#jnum').onchange=e=>S.setSettings(s=>s.jarvis.number=e.target.value.trim());
-$('#qf').onchange=e=>S.setSettings(s=>s.jarvis.quietFrom=+e.target.value);
-$('#qt').onchange=e=>S.setSettings(s=>s.jarvis.quietTo=+e.target.value);
-$('#cad').onchange=e=>S.setSettings(s=>s.jarvis.cadence=e.target.value);
-$('#lang').onchange=e=>S.setSettings(s=>s.jarvis.language=e.target.value);
-$('#ask').onchange=e=>S.setSettings(s=>s.jarvis.askAbove=Math.max(0,+e.target.value||0));
+$('#linked').onclick=()=>S.setSetting('jarvis.linked',!J().linked);
+$('#jnum').onchange=e=>S.setSetting('jarvis.number',e.target.value.trim());
+$('#qf').onchange=e=>S.setSetting('jarvis.quietFrom',+e.target.value);
+$('#qt').onchange=e=>S.setSetting('jarvis.quietTo',+e.target.value);
+$('#cad').onchange=e=>S.setSetting('jarvis.cadence',e.target.value);
+$('#lang').onchange=e=>S.setSetting('jarvis.language',e.target.value);
+$('#ask').onchange=e=>S.setSetting('jarvis.askAbove',Math.max(0,+e.target.value||0));
 const qjson=()=>JSON.stringify(S.jarvis.queue(),null,2);
 $('#copyQ').onclick=async()=>{try{await navigator.clipboard.writeText(qjson());Shell.toast('Queue copied. Paste it to Jarvis.')}catch(e){Shell.toast('Copy blocked by the browser. Use Download.')}};
 const dl=(name,text)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
