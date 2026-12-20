@@ -2,13 +2,23 @@
 
 Jarvis is a separate assistant. It makes follow-ups from its own number. Pulse is the CRM, and it decides what Jarvis may do.
 
-## Today: the browser bridge
+## Live API
 
-The server isn't deployed yet, so Jarvis works through the browser in three ways:
+Base URL: `https://pulse-crm-alpha.vercel.app`
 
-1. **Jarvis page → Copy queue.** This gives Jarvis the follow-ups assigned to it, as JSON.
-2. Jarvis makes the calls and WhatsApps, then returns a **results** JSON. Paste that JSON into **Paste Jarvis's results → Apply**.
-3. A script running in the same browser can call `window.PulseCRM.jarvis.queue()` and `window.PulseCRM.jarvis.apply(payload)` directly.
+Every call sends the key as `Authorization: Bearer <JARVIS_API_KEY>`. The key is stored in Vercel → pulse-crm → Settings → Environment Variables.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/jarvis/queue` | `{ "queue": [...], "rules": {...} }`: what Jarvis should do next, plus its rules (quiet hours, approval limit, language, number, permissions) |
+| POST | `/api/jarvis/results` | `{ "results": [...], "leads": [...] }`: what Jarvis did. Returns `{ results, leads, skipped }` |
+| POST | `/api/jarvis/leads` | `{ "leads": [...] }`: new leads only |
+
+```bash
+curl -H "Authorization: Bearer $JARVIS_API_KEY" https://pulse-crm-alpha.vercel.app/api/jarvis/queue
+```
+
+The Jarvis page can still copy the queue and paste results by hand, as a fallback.
 
 ## Queue (Pulse → Jarvis)
 
@@ -53,16 +63,3 @@ The server isn't deployed yet, so Jarvis works through the browser in three ways
 - **Quiet hours:** a Jarvis follow-up due inside quiet hours (default 21:00–09:00) moves to the next morning.
 - **Leads:** creating leads needs "Create new leads" to be on.
 - **Prices, discounts and invoices:** these always go to you.
-
-## Next: the HTTP API (planned)
-
-The JSON stays the same. The browser bridge is replaced by these endpoints:
-
-| Method | Path | Body / result |
-|---|---|---|
-| GET | `/api/jarvis/queue` | the queue above |
-| POST | `/api/jarvis/results` | the results payload above |
-| POST | `/api/jarvis/leads` | `{ "leads": [...] }` |
-| GET | `/api/clients/:id` | one client with its follow-ups |
-
-Jarvis authenticates with its own API key. Data moves to a hosted database, so it's shared across devices.

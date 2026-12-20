@@ -25,15 +25,23 @@ A day-to-day CRM for Infinity Web & Apps. It's built on the Pulse Bento design a
   - Alerts bell with approvals
   - Optional desktop notifications
 
-## Run
+## Live
 
-These are static files with no build step. Open `index.html`, or serve the folder:
+https://pulse-crm-alpha.vercel.app. Sign in with `APP_PASSWORD`.
 
-```bash
-python3 -m http.server 8000
-```
+- **Hosting:** Vercel project `pulse-crm` (team "infinity web and apps"). Static pages, plus functions in `api/`.
+- **Database:** Neon project `pulse-crm` (Singapore), table `crm_doc`. All the CRM data is one versioned JSON document. Each change runs as an operation, using the same `assets/store.js` code on the server as in the browser.
+- **Environment variables (Vercel):**
+  - `DATABASE_URL`
+  - `APP_PASSWORD`: your sign-in password
+  - `SESSION_SECRET`
+  - `JARVIS_API_KEY`
 
-Data is stored in the browser (localStorage). Sample clients load the first time. Use **Jarvis → Start empty** to clear them.
+  Change any of them in Vercel, then redeploy.
+
+## Run locally
+
+Opening `index.html` from disk (or adding `?local` to the address) runs in offline mode with sample data saved in the browser.
 
 ## Jarvis
 
@@ -43,6 +51,7 @@ See [docs/JARVIS_API.md](docs/JARVIS_API.md).
 
 - `assets/pulse.css`: the design system
 - `assets/crm.css`: CRM components
-- `assets/store.js`: data, alerts and Jarvis rules
+- `assets/store.js`: data, alerts and Jarvis rules (shared by browser and server)
+- `api/`: sign-in, state, operations, Jarvis endpoints
 - `assets/shell.js`: header, bell, drawers and notifications
 - `assets/analytics.js`: the analytics page
