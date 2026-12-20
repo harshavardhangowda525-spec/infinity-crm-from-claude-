@@ -194,7 +194,7 @@ function renderKPIs(m) {
     { l: 'Follow-ups on time', v: m.ontime, f: x => Math.round(x) + '%', d: dd(m.ontime, m.prevOntime), u: ' pp', g: 1, t: m.fu.length + ' due in period' },
     { l: 'Open pipeline', v: m.openV, f: inr, d: null, u: '', g: 1, t: m.open.length + ' open deal' + (m.open.length === 1 ? '' : 's') + ' now' }];
   $('#kpis').innerHTML = K.map((k, i) => {
-    const has = k.d != null && isFinite(k.d), up = has && k.d >= 0, ok = k.g ? up : !up, sp = m.sparks[i], mn = Math.min(...sp), mx = Math.max(...sp), pts = sp.map((y, j) => [j * (100 / Math.max(1, sp.length - 1)), 30 - ((y - mn) / (mx - mn || 1)) * 26]);
+    const has = k.d != null && isFinite(k.d) && Math.abs(k.d) >= 0.05, up = has && k.d >= 0, ok = k.g ? up : !up, sp = m.sparks[i], mn = Math.min(...sp), mx = Math.max(...sp), pts = sp.map((y, j) => [j * (100 / Math.max(1, sp.length - 1)), 30 - ((y - mn) / (mx - mn || 1)) * 26]);
     const cls = has ? (ok ? 'pos' : 'neg') : 'nil';
     return `<div class="kpi ki${i}"><div class="k-l">${k.l}</div><div class="k-v" data-i="${i}">${k.v == null ? '—' : '0'}</div>
      <div class="k-d ${cls}">${has ? (up ? '▲' : '▼') + ' ' + Math.abs(k.d).toFixed(k.u === ' pp' ? 0 : 1) + k.u : '—'}</div><div class="k-t">${k.t}</div>
