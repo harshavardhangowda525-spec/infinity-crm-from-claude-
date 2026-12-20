@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse — Clients</title>
+<link rel="stylesheet" href="assets/pulse.css"><link rel="stylesheet" href="assets/crm.css">
+</head><body>
+<div class="wrap">
+<header id="shell"></header>
+
+<div class="ph"><div class="head"><h1>Clients</h1><p id="sub"></p></div><div class="sp"></div>
+  <button class="btn" id="exportCsv">Export CSV</button></div>
+
+<div class="filters">
+  <div class="seg" id="segS" role="tablist" aria-label="Status"><span class="pill"></span></div>
+</div>
+<div class="filters">
+  <input class="in search" id="q" type="search" placeholder="Search name, contact, phone…" aria-label="Search clients">
+  <select class="in" id="fCat" aria-label="Category"></select>
+  <select class="in" id="fSvc" aria-label="Service"></select>
+  <select class="in" id="fOwn" aria-label="Next follow-up owner"><option value="">Anyone’s follow-up</option><option value="me">My follow-ups</option><option value="jarvis">Jarvis’s follow-ups</option><option value="none">No follow-up planned</option><option value="overdue">Overdue</option></select>
+</div>
+
+<section class="card">
+  <div class="ch"><div><h3 id="tTitle">All clients</h3><p>Click a row to open the client · click a header to sort</p></div><div class="lg" id="tSum"></div></div>
+  <div class="scroll"><table class="t" id="ctab"></table></div>
+</section>
+</div>
+
+<script src="assets/store.js"></script>
+<script src="assets/shell.js"></script>
+<script>
+(function(){
+const S=Store,$=s=>document.querySelector(s),esc=S.esc;
+const q=new URLSearchParams(location.search);
+const F={status:q.get('status')||'open',text:'',cat:'',svc:'',own:''},SORT={k:'next',d:1};
+const TABS=[['open','Open'],['all','All'],...S.STATUSES.map(s=>[s.k,s.n])];
+$('#fCat').innerHTML='<option value="">All categories</option>'+S.LISTS.categories.map(c=>`<option>${esc(c)}</option>`).join('');
+$('#fSvc').innerHTML='<option value="">All services</option>'+S.LISTS.services.map(c=>`<option>${esc(c)}</option>`).join('');
+
+function pill(){const s=$('#segS'),o=s.querySelector('.on'),p=s.querySelector('.pill');if(o){p.style.left=o.offsetLeft+'px';p.style.width=o.offsetWidth+'px'}}
+function rows(){
+ const now=Date.now(),t=F.text.toLowerCase();
+ return S.clients().filter(c=>{
+  if(F.status==='open'&&['won','lost'].includes(c.status))return false;
+  if(!['open','all'].includes(F.status)&&c.status!==F.status)return false;
+  if(F.cat&&c.category!==F.cat)return false;
+  if(F.svc&&c.service!==F.svc)return false;
+  const n=S.nextFollowup(c.id);c._n=n;
+  if(F.own==='me'&&(!n||n.owner!=='me'))return false;
+  if(F.own==='jarvis'&&(!n||n.owner!=='jarvis'))return false;
+  if(F.own==='none'&&n)return false;
+  if(F.own==='overdue'&&(!n||n.due>=now))return false;
+  if(t&&!(c.name+' '+c.contact+' '+c.phone+' '+c.notes).toLowerCase().includes(t))return false;
+  return true});
+}
+const COLS=[['name','Client'],['status','Status'],['category','Category'],['service','Service'],['value','Value',1],['next','Next follow-up'],['source','Source'],['updatedAt','Updated',1]];
+function val(c,k){if(k==='status')return S.ORDER[c.status];if(k==='next')return c._n?c._n.due:Infinity;return typeof c[k]==='string'?c[k].toLowerCase():c[k]}
+function render(){
+ const counts=Object.fromEntries(S.STATUSES.map(s=>[s.k,0]));S.clients().forEach(c=>counts[c.status]++);
+ const open=S.clients().filter(c=>!['won','lost'].includes(c.status)).length;
+ $('#segS').innerHTML='<span class="pill"></span>'+TABS.map(([k,n])=>`<button role="tab" aria-selected="${F.status===k}" class="${F.status===k?'on':''}" data-s="${k}">${n} <span style="opacity:.6">${k==='all'?S.clients().length:k==='open'?open:counts[k]}</span></button>`).join('');
+ requestAnimationFrame(pill);
+ const R=rows().sort((a,b)=>{const x=val(a,SORT.k),y=val(b,SORT.k);return(x>y?1:x<y?-1:0)*SORT.d});
+ const now=Date.now();
+ $('#sub').textContent=`${S.clients().length} clients · ${open} open · ${S.inr(S.stats().openV)} in the pipeline`;
+ $('#tTitle').textContent=(TABS.find(t=>t[0]===F.status)||['','All'])[1]+' clients';
+ $('#tSum').innerHTML=`<span><b>${R.length}</b> shown</span><span><b>${S.inr(R.reduce((a,c)=>a+c.value,0))}</b> total</span>`;
+ $('#ctab').innerHTML=`<thead><tr>${COLS.map(([k,h,r])=>`<th data-k="${k}" class="${r?'r':''} ${SORT.k===k?'on':''}" scope="col" aria-sort="${SORT.k===k?(SORT.d>0?'ascending':'descending'):'none'}">${h}<em>${SORT.k===k?(SORT.d>0?'↑':'↓'):''}</em></th>`).join('')}</tr></thead>
+ <tbody>${R.length?R.map(c=>{const n=c._n;return `<tr data-id="${c.id}" tabindex="0"><td><b>${esc(c.name)}</b><small>${esc(c.contact)}${c.phone?' · '+esc(c.phone):''}</small></td><td>${Shell.stPill(c.status)}</td><td>${esc(c.category)}</td><td>${esc(c.service)}</td><td class="r num"><b>${S.inr(c.value)}</b></td>
+  <td>${n?`<span class="${n.due<now?'neg':''}" style="font-weight:650">${S.when(n.due)}</span> ${Shell.who(n.owner)}<small style="display:block">${n.channel}${n.note?' · '+esc(n.note.slice(0,38)):''}</small>`:'<span class="mut">None planned</span>'}</td>
+  <td>${esc(c.source)}</td><td class="r mut">${S.rel(c.updatedAt)}</td></tr>`}).join(''):`<tr><td colspan="8" class="empty">No clients match. <button class="lnk" style="color:var(--acc);font-weight:650" id="clr">Clear filters</button></td></tr>`}</tbody>`;
+}
+document.addEventListener('click',e=>{
+ const s=e.target.closest('#segS button');if(s){F.status=s.dataset.s;const u=new URL(location);u.searchParams.set('status',F.status);history.replaceState(null,'',u);render();return}
+ const th=e.target.closest('#ctab th[data-k]');if(th){const k=th.dataset.k;if(SORT.k===k)SORT.d*=-1;else{SORT.k=k;SORT.d=k==='value'||k==='updatedAt'?-1:1}render();return}
+ if(e.target.closest('#clr')){F.status='all';F.text=F.cat=F.svc=F.own='';$('#q').value=$('#fCat').value=$('#fSvc').value=$('#fOwn').value='';render();return}
+ const tr=e.target.closest('#ctab tbody tr[data-id]');if(tr)Shell.openClient(tr.dataset.id);
+});
+document.addEventListener('keydown',e=>{const tr=e.target.closest&&e.target.closest('#ctab tbody tr[data-id]');if(tr&&e.key==='Enter')Shell.openClient(tr.dataset.id);if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();$('#q').focus()}});
+$('#q').oninput=e=>{F.text=e.target.value;render()};
+$('#fCat').onchange=e=>{F.cat=e.target.value;render()};
+$('#fSvc').onchange=e=>{F.svc=e.target.value;render()};
+$('#fOwn').onchange=e=>{F.own=e.target.value;render()};
+addEventListener('resize',pill);
+$('#exportCsv').onclick=()=>{
+ const R=rows(),cell=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+ const csv=[['Business','Contact','Phone','Email','Category','Service','Value','Source','Status','Next follow-up','Owner','Added'].map(cell).join(',')]
+  .concat(R.map(c=>[c.name,c.contact,c.phone,c.email,c.category,c.service,c.value,c.source,S.name(c.status),c._n?new Date(c._n.due).toLocaleString('en-IN'):'',c._n?c._n.owner:'',new Date(c.createdAt).toLocaleDateString('en-IN')].map(cell).join(','))).join('\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='pulse-clients.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+Shell.init({page:'clients',render,tick:render});
+})();
+</script>
+</body></html>

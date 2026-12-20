@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse — Jarvis</title>
+<link rel="stylesheet" href="assets/pulse.css"><link rel="stylesheet" href="assets/crm.css">
+</head><body>
+<div class="wrap">
+<header id="shell"></header>
+
+<div class="ph"><div class="head"><h1>Jarvis</h1><p>Your assistant, linked to Pulse. Jarvis works from its own number; Pulse decides what it may do.</p></div></div>
+
+<div class="grid g12">
+  <section class="card s5 c-narr">
+    <div class="ch"><div><h3>Link</h3><p id="linkSub"></p></div><button class="sw" id="linked" role="switch" aria-label="Jarvis linked"></button></div>
+    <div class="f" style="margin-bottom:14px">
+      <div class="fl full"><label for="jnum" style="color:#9c9ab8">Jarvis’s number (follow-ups go out from here)</label><input class="in" id="jnum" inputmode="tel" placeholder="+91 Jarvis number" style="background:rgba(255,255,255,.08);color:#fff"></div>
+    </div>
+    <ul class="narr">
+      <li class="n-pos"><span class="n-tag">Queue</span><span class="n-tx" id="lq"></span></li>
+      <li class="n-pos"><span class="n-tag">Today</span><span class="n-tx" id="lt"></span></li>
+      <li class="n-warn"><span class="n-tag">Waiting</span><span class="n-tx" id="lw"></span></li>
+      <li class="n-warn"><span class="n-tag">Server API</span><span class="n-tx">Not deployed yet. Jarvis syncs through this browser for now: export its queue below, import what it did.</span></li>
+    </ul>
+  </section>
+  <section class="card s7">
+    <div class="ch"><div><h3>What Jarvis may do</h3><p>Checked on every action Jarvis sends</p></div></div>
+    <div id="perms"></div>
+  </section>
+</div>
+
+<div class="grid g12">
+  <section class="card s5">
+    <div class="ch"><div><h3>Rules</h3><p>How and when Jarvis follows up</p></div></div>
+    <div class="f">
+      <div class="fl"><label for="qf">Quiet from</label><select class="in" id="qf"></select></div>
+      <div class="fl"><label for="qt">Quiet until</label><select class="in" id="qt"></select></div>
+      <div class="fl"><label for="cad">Default cadence</label><select class="in" id="cad"><option value="1d">Every day</option><option value="2d">Every 2 days</option><option value="3d">Every 3 days</option><option value="1w">Weekly</option></select></div>
+      <div class="fl"><label for="lang">Language</label><select class="in" id="lang"><option>English</option><option>English + Kannada</option><option>English + Hindi</option><option>Kannada</option><option>Hindi</option></select></div>
+      <div class="fl full"><label for="ask">Ask me before deals over (₹)</label><input class="in" id="ask" type="number" min="0" step="5000"></div>
+    </div>
+    <p class="hint" style="margin-top:12px">A Jarvis follow-up that lands in quiet hours moves to the next morning. Moving a deal above the limit to Quoted or Negotiating waits for your approval in Alerts.</p>
+  </section>
+  <section class="card s7">
+    <div class="ch"><div><h3>Queue</h3><p>Follow-ups assigned to Jarvis, oldest first</p></div><div class="lg" id="qSum"></div></div>
+    <div class="scroll"><table class="t" id="qtab"></table></div>
+  </section>
+</div>
+
+<div class="grid g12">
+  <section class="card s7">
+    <div class="ch"><div><h3>Sync with Jarvis</h3><p>Hand Jarvis its queue, then bring back what it did</p></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><button class="btn pri" id="copyQ">Copy queue (JSON)</button><button class="btn" id="dlQ">Download queue</button></div>
+    <label class="lbl" for="imp">Paste Jarvis’s results</label>
+    <textarea class="in" id="imp" style="min-height:150px;font:12px/1.5 ui-monospace,Menlo,monospace" placeholder='{"results":[{"followupId":"f3","outcome":"Asked for Friday","status":"contacted","next":{"due":"2026-12-22T11:00","channel":"Call","note":"Confirm photos"}}],"leads":[]}'></textarea>
+    <div style="display:flex;gap:8px;margin-top:10px;align-items:center"><button class="btn pri" id="apply">Apply results</button><span class="hint" id="impMsg"></span></div>
+  </section>
+  <section class="card s5">
+    <div class="ch"><div><h3>The format</h3><p>Same JSON the server API will use</p></div><a class="btn" href="docs/JARVIS_API.md">Full spec</a></div>
+<pre class="code" style="max-height:none"><b>// Pulse → Jarvis (queue)</b>
+[{ "followupId": "f3",
+   "due": "2026-12-20T09:30:00Z",
+   "channel": "Call",
+   "note": "Check if menu photos are ready",
+   "client": { "id": "c3", "name": "Café Bloom",
+     "contact": "Asha Menon", "phone": "+91…",
+     "status": "contacted", "value": 30000 } }]
+
+<b>// Jarvis → Pulse (results)</b>
+{ "results": [{ "followupId": "f3",
+    "outcome": "Photos ready Monday",
+    "summary": "Called Asha, 2m 40s…",
+    "status": "quoted",
+    "next": { "due": "2026-12-22T11:00",
+              "channel": "WhatsApp" } }],
+  "leads": [{ "name": "…", "contact": "…",
+    "phone": "+91…", "value": 20000 }] }</pre>
+  </section>
+</div>
+
+<div class="grid g12">
+  <section class="card s7">
+    <div class="ch"><div><h3>Recent Jarvis activity</h3><p>Everything Jarvis logged</p></div></div>
+    <ul class="feed" id="feed"></ul>
+  </section>
+  <section class="card s5">
+    <div class="ch"><div><h3>Your data</h3><p>Stored in this browser only</p></div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="backup">Download backup</button><label class="btn" style="cursor:pointer">Restore backup<input type="file" id="restore" accept="application/json" hidden></label></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" id="sampleBtn">Reload sample data</button><button class="btn" id="clearBtn" style="color:var(--neg)">Start empty</button></div>
+    <p class="hint" style="margin-top:12px">Until the server is set up, clients live in this browser. Download a backup now and then.</p>
+  </section>
+</div>
+</div>
+
+<script src="assets/store.js"></script>
+<script src="assets/shell.js"></script>
+<script>
+(function(){
+const S=Store,$=s=>document.querySelector(s),esc=S.esc,J=()=>S.state.settings.jarvis;
+const hours=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
+$('#qf').innerHTML=hours;$('#qt').innerHTML=hours;
+const PERMS=[['read','See clients and numbers','Jarvis can read names, phones and status'],['followups','Take assigned follow-ups','Calls and WhatsApps you hand to Jarvis'],['log','Log calls and messages','Outcomes and summaries go on the client'],['leads','Create new leads','From inbound calls and WhatsApp']];
+const LOCKED=[['Move status up to Negotiating','Won and Lost are always yours'],['Prices, discounts and invoices','Jarvis always asks you first']];
+function setSw(el,on){el.setAttribute('aria-checked',on?'true':'false')}
+
+function render(){
+ const j=J(),q=S.followups({owner:'jarvis',done:false}),now=Date.now();
+ setSw($('#linked'),j.linked);
+ $('#linkSub').textContent=j.linked?(j.lastSync?'Last sync '+S.rel(j.lastSync):'Linked · not synced yet'):'Unlinked: Jarvis can’t act';
+ if(document.activeElement!==$('#jnum'))$('#jnum').value=j.number||'';
+ $('#lq').innerHTML=`<b>${q.length}</b> follow-ups waiting${q.filter(f=>f.due<now).length?`, <b>${q.filter(f=>f.due<now).length}</b> overdue`:''}`;
+ const td=S.state.followups.filter(f=>f.done&&f.doneBy==='jarvis'&&S.sameDay(f.doneAt,now)).length;
+ $('#lt').innerHTML=`<b>${td}</b> done by Jarvis today`;
+ const ap=S.state.approvals.filter(a=>a.state==='pending').length;
+ $('#lw').innerHTML=ap?`<b>${ap}</b> action${ap>1?'s':''} waiting for your approval (bell, top right)`:'Nothing waiting for you';
+ $('#perms').innerHTML=PERMS.map(([k,t,d])=>`<div class="perm"><div><b>${t}</b><small>${d}</small></div><button class="sw" role="switch" data-p="${k}" aria-checked="${!!j.perms[k]}" aria-label="${t}"></button></div>`).join('')+LOCKED.map(([t,d])=>`<div class="perm"><div><b>${t}</b><small>${d}</small></div><span class="lock">Fixed</span></div>`).join('');
+ $('#qf').value=j.quietFrom;$('#qt').value=j.quietTo;$('#cad').value=j.cadence;$('#lang').value=j.language;
+ if(document.activeElement!==$('#ask'))$('#ask').value=j.askAbove;
+ $('#qSum').innerHTML=`<span><b>${q.length}</b> queued</span>`;
+ $('#qtab').innerHTML=`<thead><tr><th scope="col">When</th><th scope="col">Client</th><th scope="col">Channel</th><th scope="col">Note</th><th scope="col" class="r">Actions</th></tr></thead><tbody>${q.length?q.map(f=>{const c=S.client(f.clientId);return `<tr><td class="${f.due<now?'neg':''}" style="font-weight:650">${S.when(f.due)}</td><td><b style="cursor:pointer" data-c="${c.id}">${esc(c.name)}</b></td><td>${f.channel}</td><td style="white-space:normal;max-width:260px">${esc(f.note)}</td><td class="r"><button class="mini" data-take="${f.id}">Take it</button></td></tr>`}).join(''):'<tr><td colspan="5" class="empty">Queue is empty</td></tr>'}</tbody>`;
+ const fd=S.activity().filter(a=>a.by==='jarvis').slice(0,10);
+ $('#feed').innerHTML=fd.length?fd.map(a=>{const c=S.client(a.clientId);return `<li><i class="jarvis">J</i><span><b style="cursor:pointer" data-c="${a.clientId}">${esc(c?c.name:'')}</b> · ${esc(a.text)}<small>${S.when(a.at)}</small></span></li>`}).join(''):'<li><span></span><span class="mut">Nothing yet.</span></li>';
+}
+document.addEventListener('click',e=>{
+ const sw=e.target.closest('[data-p]');if(sw){S.setSettings(s=>s.jarvis.perms[sw.dataset.p]=!s.jarvis.perms[sw.dataset.p]);return}
+ const c=e.target.closest('[data-c]');if(c&&!e.target.closest('#shell')){Shell.openClient(c.dataset.c);return}
+ const t=e.target.closest('[data-take]');if(t){S.reassign(t.dataset.take,'me');Shell.toast('Moved to your list')}
+});
+$('#linked').onclick=()=>S.setSettings(s=>s.jarvis.linked=!s.jarvis.linked);
+$('#jnum').onchange=e=>S.setSettings(s=>s.jarvis.number=e.target.value.trim());
+$('#qf').onchange=e=>S.setSettings(s=>s.jarvis.quietFrom=+e.target.value);
+$('#qt').onchange=e=>S.setSettings(s=>s.jarvis.quietTo=+e.target.value);
+$('#cad').onchange=e=>S.setSettings(s=>s.jarvis.cadence=e.target.value);
+$('#lang').onchange=e=>S.setSettings(s=>s.jarvis.language=e.target.value);
+$('#ask').onchange=e=>S.setSettings(s=>s.jarvis.askAbove=Math.max(0,+e.target.value||0));
+const qjson=()=>JSON.stringify(S.jarvis.queue(),null,2);
+$('#copyQ').onclick=async()=>{try{await navigator.clipboard.writeText(qjson());Shell.toast('Queue copied. Paste it to Jarvis.')}catch(e){Shell.toast('Copy blocked by the browser. Use Download.')}};
+const dl=(name,text)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('#dlQ').onclick=()=>dl('jarvis-queue.json',qjson());
+$('#apply').onclick=()=>{
+ let p;try{p=JSON.parse($('#imp').value)}catch(e){$('#impMsg').innerHTML='<span class="neg">That isn’t valid JSON.</span>';return}
+ const r=S.jarvis.apply(p);
+ $('#impMsg').innerHTML=`Applied <b>${r.results}</b> result${r.results===1?'':'s'} and <b>${r.leads}</b> lead${r.leads===1?'':'s'}.${r.skipped.length?` <span class="neg">Skipped: ${esc(r.skipped.join('; '))}</span>`:''}`;
+ if(r.results||r.leads)$('#imp').value='';
+};
+$('#backup').onclick=()=>dl('pulse-backup-'+new Date().toISOString().slice(0,10)+'.json',S.exportAll());
+$('#restore').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{try{S.importAll(t);Shell.toast('Backup restored')}catch(err){Shell.toast(err.message)}})};
+$('#sampleBtn').onclick=()=>{if(confirm('Replace everything with the sample clients?')){S.reset(false);Shell.toast('Sample data loaded')}};
+$('#clearBtn').onclick=()=>{if(confirm('Delete all clients and follow-ups and start empty? Download a backup first if you need it.')){S.reset(true);Shell.toast('Started empty')}};
+Shell.init({page:'jarvis',render,tick:render});
+})();
+</script>
+</body></html>
