@@ -85,9 +85,11 @@ function render(){
 
  /* board */
  const now=Date.now();
+ const keepScroll={};document.querySelectorAll('#board .lane').forEach(l=>{const b=l.querySelector('.lane-b');if(b)keepScroll[l.dataset.st]=b.scrollTop});
  $('#board').innerHTML=S.STATUSES.map(s=>{const cs=S.clients().filter(c=>c.status===s.k).sort((a,b)=>b.updatedAt-a.updatedAt);
-  return `<div class="lane" data-st="${s.k}"><div class="lane-h"><span class="st ${s.ki}" style="--d:${s.dot}">${s.n}</span><span>${cs.length} · ${S.inr(cs.reduce((a,c)=>a+c.value,0))}</span></div>
-  ${cs.map((c,i)=>{const n=S.nextFollowup(c.id);return `<button class="dc" draggable="true" data-id="${c.id}" style="animation-delay:${first?i*40:0}ms"><b>${esc(c.name)}</b><small>${esc(c.contact||c.category)} · ${esc(c.service)}</small><span class="dm"><strong>${S.inr(c.value)}</strong>${n?`<em class="${n.due<now?'neg':''}">${n.owner==='jarvis'?'J · ':''}${S.when(n.due)}</em>`:'<em>—</em>'}</span></button>`}).join('')}</div>`}).join('');
+  return `<div class="lane" data-st="${s.k}"><div class="lane-h"><span class="st ${s.ki}" style="--d:${s.dot}">${s.n}</span><span>${cs.length} · ${S.inr(cs.reduce((a,c)=>a+c.value,0))}</span></div><div class="lane-b">
+  ${cs.length?'':'<p class="lane-e">Drop a client here</p>'}${cs.map((c,i)=>{const n=S.nextFollowup(c.id);return `<button class="dc" draggable="true" data-id="${c.id}" style="animation-delay:${first?Math.min(i,12)*40:0}ms"><b>${esc(c.name)}</b><small>${esc(c.contact||c.category)} · ${esc(c.service)}</small><span class="dm"><strong>${S.inr(c.value)}</strong>${n?`<em class="${n.due<now?'neg':''}">${n.owner==='jarvis'?'J · ':''}${S.when(n.due)}</em>`:'<em>—</em>'}</span></button>`}).join('')}</div></div>`}).join('');
+ document.querySelectorAll('#board .lane').forEach(l=>{const v=keepScroll[l.dataset.st];if(v)l.querySelector('.lane-b').scrollTop=v});
 
  /* today timeline */
  $('#tl').innerHTML=today.length?today.map(f=>{const c=S.client(f.clientId);return `<li class="${f.done?'done':''}"><span class="tm ${!f.done&&f.due<now?'neg':''}">${S.time(f.due)}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b> ${Shell.who(f.done?(f.doneBy||f.owner):f.owner)}<small>${f.channel} · ${esc(f.done&&f.outcome?f.outcome:f.note)}</small></span><span class="acts">${f.done?'<span class="mut" style="font-size:12px">done</span>':`${f.owner==='me'?`<button class="mini" data-j="${f.id}">To Jarvis</button>`:''}<button class="mini lime" data-done="${f.id}">Done</button>`}</span></li>`}).join(''):'<li><span></span><span class="tx mut">No follow-ups today.</span><span></span></li>';
