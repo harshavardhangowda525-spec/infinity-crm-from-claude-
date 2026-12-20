@@ -44,64 +44,9 @@
     const dd = Math.round(a / DAY); return f ? 'in ' + dd + ' d' : dd + ' d ago';
   }
 
-  /* ---------- sample data (clearly sample; "Reset" on the Jarvis page clears it) ---------- */
-  function seed() {
-    const C = [ // name, contact, phone, category, service, value, source, status, days old
-      ['Fit Gym', 'Ravi Kumar', '+91 98450 11201', 'Fitness', 'Website + app', 85000, 'Referral', 'negotiating', 18],
-      ['Metro Physio', 'Dr. Sneha Rao', '+91 99860 22314', 'Healthcare', 'Website', 45000, 'Website form', 'quoted', 9],
-      ['Café Bloom', 'Asha Menon', '+91 97400 33127', 'Food & café', 'Website', 30000, 'Instagram', 'contacted', 5],
-      ['Priya Boutique', 'Priya Shetty', '+91 90080 44551', 'Retail', 'Website', 25000, 'WhatsApp', 'quoted', 12],
-      ['Donne Biriyani Mane', 'Manju Gowda', '+91 98860 55410', 'Restaurant', 'Mobile app', 120000, 'Walk-in', 'new', 2],
-      ['Green Leaf Salon', 'Kavya N', '+91 96320 66218', 'Beauty & salon', 'Website', 28000, 'Instagram', 'new', 1.5],
-      ['Smile Dental Clinic', 'Dr. Kiran Bhat', '+91 98440 77105', 'Healthcare', 'Website + app', 150000, 'Referral', 'negotiating', 21],
-      ['Tribal Brew', 'Arjun Das', '+91 95910 88342', 'Food & café', 'Branding', 40000, 'Cold outreach', 'contacted', 6],
-      ['Ironcore Fitness', 'Vikram Singh', '+91 99020 99183', 'Fitness', 'Website', 65000, 'Referral', 'won', 30],
-      ['Aurora Café', 'Neha Joshi', '+91 97310 10294', 'Food & café', 'Website', 32000, 'Instagram', 'lost', 25],
-      ['Urban Threads', 'Rohit Jain', '+91 90350 21876', 'Retail', 'SEO / ads', 18000, 'Jarvis', 'new', 0.12],
-      ['Lotus Yoga Studio', 'Meera Iyer', '+91 98455 32019', 'Fitness', 'Website', 35000, 'WhatsApp', 'won', 40]];
-    const now = Date.now();
-    const clients = C.map((c, i) => ({
-      id: 'c' + (i + 1), name: c[0], contact: c[1], phone: c[2], email: '', category: c[3], service: c[4],
-      value: c[5], source: c[6], status: c[7], createdAt: now - c[8] * DAY, updatedAt: now - Math.min(c[8], 1) * DAY * .5,
-      wonAt: c[7] === 'won' ? now - Math.min(c[8], 12) * DAY : null, notes: '', history: []
-    }));
-    clients.forEach(c => {
-      const steps = c.status === 'lost' ? ['new', 'contacted', 'quoted', 'lost'] : STATUSES.slice(0, ORDER[c.status] + 1).map(s => s.k);
-      const span = (now - c.createdAt) * .9 / Math.max(1, steps.length);
-      c.history = steps.map((k, j) => ({ at: c.createdAt + j * span, from: j ? steps[j - 1] : null, to: k, by: j === 1 ? 'jarvis' : 'me' }));
-    });
-    const F = [ // client idx, day, h, m, channel, owner, note, done, outcome
-      [0, 0, 18, 0, 'Call', 'me', 'Final price call. He wants 10% off the app.'],
-      [1, 0, 11, 30, 'WhatsApp', 'jarvis', 'Nudge on the quote sent Monday', 1, 'Replied: will confirm after Friday’s partner meeting.'],
-      [2, 0, 15, 0, 'Call', 'jarvis', 'Check if menu photos are ready'],
-      [3, -1, 17, 0, 'Call', 'me', 'Quote follow-up. She asked for a cheaper plan.'],
-      [4, 0, 13, 0, 'WhatsApp', 'jarvis', 'Intro message and portfolio link'],
-      [5, 1, 10, 30, 'Call', 'jarvis', 'First call'],
-      [6, 0, 19, 30, 'Call', 'me', 'Walk Dr. Kiran through the app scope'],
-      [7, 1, 12, 0, 'WhatsApp', 'jarvis', 'Send the branding moodboard'],
-      [10, 0, 16, 30, 'WhatsApp', 'jarvis', 'Welcome message to the new lead'],
-      [8, 0, 10, 0, 'Call', 'me', 'Kick-off: collect logins and content', 1, 'Got hosting login. Content by Tuesday.'],
-      [11, 3, 11, 0, 'Call', 'me', 'Monthly check-in, upsell SEO']];
-    const followups = F.map((f, i) => ({
-      id: 'f' + (i + 1), clientId: clients[f[0]].id, due: at(f[1], f[2], f[3]), channel: f[4], owner: f[5], note: f[6],
-      done: !!f[7], doneAt: f[7] ? at(f[1], f[2], f[3]) + 20 * 60e3 : null, outcome: f[8] || '', doneBy: f[7] ? f[5] : null, createdAt: now - 2 * DAY
-    }));
-    const A = [ // client idx, hours ago, by, type, text
-      [1, 2.2, 'jarvis', 'message', 'WhatsApp to Dr. Sneha: she liked the quote and will confirm after Friday’s partner meeting.'],
-      [10, 3, 'jarvis', 'lead', 'Created this lead from an inbound WhatsApp message: “Need Google ranking for my store”.'],
-      [2, 5, 'jarvis', 'call', 'Called Asha (2m 40s). Menu photos are being shot this weekend.'],
-      [3, 72, 'me', 'quote', 'Sent quotation Q-2412 for ₹25,000.'],
-      [0, 26, 'me', 'call', 'Ravi asked for 10% off the app. Holding at ₹85,000 for now.'],
-      [8, 50, 'me', 'payment', 'Advance received: ₹32,500 (50%).'],
-      [9, 120, 'me', 'note', 'Lost to a cheaper freelancer. Revisit in March.']];
-    const activity = A.map((a, i) => ({ id: 'a' + (i + 1), clientId: clients[a[0]].id, at: now - a[1] * HOUR, by: a[2], type: a[3], text: a[4] }));
-    clients.forEach(c => activity.push({ id: 'a_' + c.id, clientId: c.id, at: c.createdAt, by: c.source === 'Jarvis' ? 'jarvis' : 'me', type: 'created', text: 'Client added.' }));
-    const approvals = [{ id: 'p1', clientId: 'c5', at: now - 40 * 60e3, state: 'pending', by: 'jarvis', action: { type: 'status', to: 'quoted' }, text: 'Jarvis wants to send the ₹1,20,000 app quote to Manju and move Donne Biriyani Mane to Quoted.' }];
-    return { v: 1, sample: true, clients, followups, activity, approvals, read: {}, notified: {}, settings: defaults() };
-  }
   function defaults() {
     return {
-      owner: 'Harshavardhan',
+      owner: 'Harshavardhan', target: 0,
       jarvis: {
         linked: true, number: '', lastSync: null, cadence: '2d', language: 'English + Kannada',
         quietFrom: 21, quietTo: 9, askAbove: 50000,
@@ -111,7 +56,7 @@
     };
   }
 
-  function blank() { return { v: 1, sample: false, clients: [], followups: [], activity: [], approvals: [], read: {}, notified: {}, settings: defaults() }; }
+  function blank() { return { v: 1, clients: [], followups: [], activity: [], approvals: [], read: {}, notified: {}, settings: defaults() }; }
 
   /* ---------- state ---------- */
   const IS_BROWSER = typeof window !== 'undefined' && typeof document !== 'undefined';
@@ -162,7 +107,7 @@
   }
   function updateClient(id, patch, by = 'me') {
     const c = client(id); if (!c) return;
-    ['name', 'contact', 'phone', 'email', 'category', 'service', 'source', 'notes'].forEach(k => { if (k in patch) c[k] = patch[k]; });
+    ['name', 'contact', 'phone', 'email', 'category', 'service', 'source', 'notes', 'lostReason'].forEach(k => { if (k in patch) c[k] = patch[k]; });
     if ('value' in patch) c.value = Math.max(0, +patch.value || 0);
     touch(c); emit();
   }
@@ -336,7 +281,7 @@
       }
       const c = Object.assign({ id: uid('c'), name, value: Math.round(num(r.value) || 0), status, createdAt: created,
         updatedAt: Math.max(created, num(r.lastContactAt) || 0) || created, wonAt: status === 'won' ? (num(r.wonAt) || num(r.lastContactAt) || created) : null,
-        notes: str(r.notes, 4000), history: [{ at: created, from: null, to: status, by: 'me' }] }, fields);
+        notes: str(r.notes, 4000), imported: true, history: [{ at: created, from: null, to: status, by: 'me' }] }, fields);
       if (!c.category) c.category = 'Other'; if (!c.service) c.service = 'Website'; if (!c.source) c.source = 'Imported';
       S.clients.push(c);
       S.activity.push({ id: uid('a'), clientId: c.id, at: created, by: 'me', type: 'created', text: 'Imported from previous CRM' + (status !== 'new' ? ' as ' + name_(status) : '') + '.' });
@@ -350,14 +295,14 @@
       if (num(n.due) && !['won', 'lost'].includes(c.status))
         S.followups.push({ id: uid('f'), clientId: c.id, due: num(n.due), channel: LISTS.channels.includes(n.channel) ? n.channel : 'Call', owner: n.owner === 'jarvis' ? 'jarvis' : 'me', note: str(n.note, 500), done: false, doneAt: null, outcome: '', doneBy: null, createdAt: Date.now() });
     }
-    if (out.added || out.updated) { S.sample = false; emit(); }
+    if (out.added || out.updated) emit();
     return out;
   }
   const name_ = k => (STATUSES.find(s => s.k === k) || { n: k }).n;
 
   function exportAll() { return JSON.stringify(S, null, 2); }
   function importAll(json) { const d = typeof json === 'string' ? JSON.parse(json) : json; if (!d || d.v !== 1 || !Array.isArray(d.clients)) throw new Error('Not a Pulse CRM export'); const keep = S.settings; S = d; if (!S.settings) S.settings = keep; normalize(); emit(); }
-  function reset(empty) { const keep = S.settings; S = empty ? blank() : seed(); S.settings = keep; normalize(); emit(); }
+  function reset() { const keep = S.settings; S = blank(); S.settings = keep; normalize(); emit(); }
 
   const name = k => (STATUSES.find(s => s.k === k) || { n: k || '—' }).n;
 
@@ -372,7 +317,7 @@
     STATUSES, ORDER, LISTS, DAY, HOUR, esc, inr, inrFull, time, date, when, rel, sameDay, name,
     get state() { return S; }, on: f => (subs.add(f), () => subs.delete(f)),
     client, clients, followups, nextFollowup, activity, alerts, stats,
-    jarvis: { queue: jarvisQueue }, exportAll, blank, seed: () => seed(),
+    jarvis: { queue: jarvisQueue }, exportAll, blank,
     applyOp, OPS: Object.keys(OPS),
     _set(state) { S = state; normalize(); },
     mode: 'local', onError: null
@@ -382,8 +327,8 @@
   let version = -1, chain = Promise.resolve(), pending = 0;
   function remoteCall(nm, args) {
     pending++;
-    chain = chain.then(() => fetch('api/op', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nm, args }) }))
-      .then(r => { if (r.status === 401) { location.href = 'login.html'; throw new Error('Signed out'); } return r.json().then(j => { if (!r.ok) throw new Error(j.error || 'Save failed'); return j; }); })
+    chain = chain.then(() => fetch('/api/op', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nm, args }) }))
+      .then(r => { if (r.status === 401) { location.href = '/login'; throw new Error('Signed out'); } return r.json().then(j => { if (!r.ok) throw new Error(j.error || 'Save failed'); return j; }); })
       .then(j => { pending--; version = j.version; if (!pending) { S = j.state; normalize(); emit(); } })
       .catch(e => { pending--; if (Store.onError) Store.onError('Not saved: ' + e.message); if (!pending) pull(true); });
   }
@@ -402,8 +347,8 @@
 
   function pull(force) {
     if (pending && !force) return Promise.resolve();
-    return fetch('api/state' + (force ? '' : '?v=' + version), { credentials: 'same-origin', cache: 'no-store' }).then(r => {
-      if (r.status === 401) { location.href = 'login.html'; return; }
+    return fetch('/api/state' + (force ? '' : '?v=' + version), { credentials: 'same-origin', cache: 'no-store' }).then(r => {
+      if (r.status === 401) { location.href = '/login'; return; }
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json().then(j => { Store.mode = 'remote'; if (j.same || pending) return; version = j.version; S = j.state; normalize(); emit(); });
     });
@@ -411,7 +356,7 @@
   if (IS_BROWSER) {
     const local = location.protocol === 'file:' || /[?&]local\b/.test(location.search);
     Store.ready = local ? Promise.resolve(goLocal()) : pull(true).catch(() => goLocal());
-    function goLocal() { Store.mode = 'local'; try { const old = JSON.parse(localStorage.getItem(KEY)); if (old && old.v === 1) S = old; } catch (e) {} if (!S.clients.length && !S.followups.length) S = seed(); normalize(); emit(); }
+    function goLocal() { Store.mode = 'local'; normalize(); emit(); }
     setInterval(() => { if (Store.mode === 'remote' && !document.hidden) pull(false).catch(() => {}); }, 20e3);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Store.mode === 'remote') pull(false).catch(() => {}); });
     window.Store = Store;

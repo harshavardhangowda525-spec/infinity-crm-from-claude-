@@ -3,10 +3,11 @@
   'use strict';
   const S = window.Store, esc = S.esc;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const PAGES = [['dashboard', 'Dashboard', 'index.html'], ['clients', 'Clients', 'clients.html'], ['analytics', 'Analytics', 'analytics.html'], ['jarvis', 'Jarvis', 'jarvis.html']];
+  const PAGES = [['dashboard', 'Dashboard', '/'], ['clients', 'Clients', '/clients'], ['analytics', 'Analytics', '/analytics'], ['jarvis', 'Jarvis', '/jarvis']];
   const stPill = k => { const s = S.STATUSES.find(x => x.k === k) || S.STATUSES[0]; return `<span class="st ${s.ki}" style="--d:${s.dot}">${s.n}</span>`; };
   const who = o => `<span class="who ${o}">${o === 'jarvis' ? 'JARVIS' : 'YOU'}</span>`;
   const dot = k => (S.STATUSES.find(x => x.k === k) || {}).dot;
+  const LOST = ['Price too high', 'Chose a competitor', 'No response', 'Bad timing', 'No budget', 'Did it themselves', 'Other'];
   let page = 'dashboard', render = () => {}, openId = null, drawerKind = null;
 
   function toast(m) { let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); } t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600); }
@@ -14,10 +15,10 @@
   /* ---------- header ---------- */
   function header() {
     const j = S.state.settings.jarvis;
-    return `<a class="brand" href="index.html"><i>◆</i>Pulse</a>
+    return `<a class="brand" href="/"><i>◆</i>Pulse</a>
       <nav class="nav" aria-label="Main">${PAGES.map(p => `<a href="${p[2]}" class="${p[0] === page ? 'on' : ''}" ${p[0] === page ? 'aria-current="page"' : ''}>${p[1]}</a>`).join('')}</nav>
       <div class="sp"></div>
-      <a class="jchip ${j.linked ? '' : 'off'}" href="jarvis.html" title="Jarvis link settings"><i></i>${j.linked ? 'Jarvis linked' : 'Jarvis off'}</a>
+      <a class="jchip ${j.linked ? '' : 'off'}" href="/jarvis" title="Jarvis link settings"><i></i>${j.linked ? 'Jarvis linked' : 'Jarvis off'}</a>
       <div class="bellw"><button class="bell" id="bell" aria-label="Alerts" aria-expanded="false" aria-controls="panel">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span id="bellN"></span></button>
         <div class="panel" id="panel" role="dialog" aria-label="Alerts"></div></div>
@@ -134,6 +135,8 @@
         ${digits ? `<a class="btn" href="tel:+${digits}">Call</a><a class="btn" href="https://wa.me/${digits}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div>
       <section class="card"><div class="ch"><div><h3>Status</h3><p>Every move is logged with who made it</p></div></div>
         <div class="stepper" role="group" aria-label="Status">${S.STATUSES.map((s, i) => `<button data-st="${s.k}" aria-pressed="${s.k === c.status}" class="${s.k === c.status ? 'on' : (i < past && c.status !== 'lost' && s.k !== 'lost' ? 'past' : '')}" style="--d:${s.dot}">${s.n}</button>`).join('')}</div></section>
+      ${c.status === 'lost' ? `<section class="card"><div class="ch"><div><h3>Why was it lost?</h3><p>Feeds the loss reasons in Analytics</p></div></div>
+        <div class="chips" id="lostR">${LOST.map(r => `<button type="button" class="${c.lostReason === r ? 'on' : ''}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></section>` : ''}
       <section class="card"><div class="ch"><div><h3>Follow-ups</h3><p>${pend.length ? pend.length + ' planned' : 'Nothing planned'} · hand any of them to Jarvis</p></div></div>
         ${pend.map(f => `<div class="fu" data-f="${f.id}"><div class="tx"><b class="${f.due < Date.now() ? 'neg' : ''}">${f.channel} · ${S.when(f.due)}</b> ${who(f.owner)}<small>${esc(f.note || '—')}</small></div>
           <div style="display:flex;gap:6px"><button class="mini" data-swap="${f.id}" title="Reassign">${f.owner === 'jarvis' ? 'Take it' : 'Give to Jarvis'}</button><button class="mini lime" data-done="${f.id}">Done</button></div>
@@ -167,6 +170,7 @@
     $$('[data-done]', d).forEach(b => b.onclick = () => { const r = b.closest('.fu'); r.classList.add('closing'); r.querySelector('.close input').focus(); });
     $$('[data-save]', d).forEach(b => b.onclick = () => { S.completeFollowup(b.dataset.save, b.closest('.fu').querySelector('.close input').value.trim()); toast('Follow-up done'); });
     $$('.close input', d).forEach(i => i.onkeydown = e => { if (e.key === 'Enter') i.nextElementSibling.click(); });
+    const lr = $('#lostR', d); if (lr) lr.onclick = e => { const b = e.target.closest('button'); if (b) S.updateClient(c.id, { lostReason: b.dataset.r }); };
     $$('[data-k]', d).forEach(i => i.onchange = () => S.updateClient(c.id, { [i.dataset.k]: i.value }));
     $('#fuF', d).onsubmit = e => {
       e.preventDefault(); const day = $('#u-d', d).value; if (!day) return;

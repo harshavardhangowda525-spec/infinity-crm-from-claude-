@@ -1,16 +1,43 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pulse — Analytics</title>
-<link rel="stylesheet" href="assets/pulse.css"><link rel="stylesheet" href="assets/crm.css">
+<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css">
 </head><body>
 <div class="wrap">
 <header id="shell"></header>
-<header class="top"><div class="head"><h1 id="greet" style="font-size:22px"></h1><p>Showing the <b id="plabel"></b> · <span class="sample">Sample figures</span></p></div><div class="sp"></div><div class="seg" id="segP"><span class="pill"></span><button data-p="7D">7D</button><button data-p="30D" class="on">30D</button><button data-p="90D">90D</button><button data-p="12M">12M</button></div><button class="btn" id="toGaps">View gaps</button><button class="btn pri" id="copyBrief">Copy strategy brief</button></header>
-<div class="grid g12"><section class="card s4 c-rec"><div><h4>Recoverable revenue</h4><div class="big" id="heroRec">—</div><small><b id="gapPct"></b> on this period if the gaps are closed</small><div id="recList"></div></div><div class="score"><div class="row"><small>Pipeline health</small><b id="score">0</b></div><div class="bar"><i id="scoreBar" style="width:0"></i></div><small id="doneCnt"></small></div></section><section class="card s3 c-ring"><div class="ch"><div><h3>Target attainment</h3><p>Closed-won vs goal</p></div></div><div class="ringw"><div class="ring"><svg id="ring" viewBox="0 0 120 120"></svg><div class="rv"><b id="ringV">0%</b><small>of target</small></div></div><div id="ringMeta"></div></div></section><section class="card s5 c-narr"><div class="ch"><div><h3>What happened</h3><p>Auto-generated from your data</p></div></div><ul id="narr"></ul></section></div><div id="kpis"></div><div class="grid g12"><section class="card s7 c-rev"><div class="ch"><div><h3>Revenue vs target</h3><p><span id="revSub"></span></p></div><div class="lg"><span><i style="background:var(--c1)"></i>Revenue</span><span><i style="background:var(--c2)"></i>Pipeline added</span><span><i style="background:#98a2b3"></i>Target</span></div></div><div class="chart" id="revChart"><div class="tt" id="revTT"></div></div></section><section class="card s5 c-bridge"><div class="ch"><div><h3>Revenue bridge</h3><p>What moved revenue vs prior period</p></div></div><div class="chart" id="bridge"></div></section></div><div class="grid g12"><section class="card s4 c-mix"><div class="ch"><div><h3>Lead sources</h3><p>Share of leads · win rate</p></div></div><div id="mix"></div></section><section class="card s4 c-resp"><div class="ch"><div><h3>Response speed → win rate</h3><p>Slow replies cost deals</p></div><div class="lg"><span><i style="background:var(--tot)"></i>% of leads</span><span><i style="background:var(--pos)"></i>Win rate</span></div></div><div class="chart" id="respChart"></div><p id="respNote" style="margin-top:10px;color:var(--body);font-size:13px"></p></section><section class="card s4 c-loss"><div class="ch"><div><h3>Why deals are lost</h3><p>Share of closed-lost</p></div></div><div id="loss"></div></section></div><div class="grid g12"><section class="card s12 c-fun"><div class="ch"><div><h3>Funnel leaks</h3><p>Step conversion vs benchmark, and ₹ lost against it</p></div></div><div class="scroll" id="funnelT"></div></section></div><div id="gapsSec"></div><div class="grid g12"><section class="card s8 c-gaps"><div class="ch"><div><h3>Where you’re lacking</h3><p>Ranked by revenue at risk · tick actions as you complete them</p></div></div><div id="gaps"></div></section><div class="col s4"><section class="card c-heat"><div class="ch"><div><h3>Slow-reply heatmap</h3><p>Avg minutes to first reply · red is slow</p></div></div><div id="heat"></div></section><section class="card c-coh"><div class="ch"><div><h3>Cohort retention</h3><p>% of customers still active</p></div></div><div id="cohort"></div></section></div></div><div class="grid g12"><section class="card s6 c-src"><div class="ch"><div><h3>Lead source quality</h3><p>Click a header to sort</p></div></div><div class="scroll" id="srcT"></div></section><section class="card s6 c-rep"><div class="ch"><div><h3>Rep performance</h3><p>Speed vs conversion vs quota</p></div></div><div class="scroll" id="repT"></div></section></div><div class="grid g12"><section class="card s12 c-deals"><div class="ch"><div><h3>Deals at risk</h3><p><span id="dealsSum"></span></p></div></div><div class="scroll" id="dealsT"></div></section></div></div>
+<header class="top"><div class="head"><h1 id="greet" style="font-size:22px"></h1><p>Showing the <b id="plabel"></b> · from your live CRM data</p></div><div class="sp"></div><div class="seg" id="segP"><span class="pill"></span><button data-p="7D">7D</button><button data-p="30D" class="on">30D</button><button data-p="90D">90D</button><button data-p="12M">12M</button></div><button class="btn" id="toGaps">View gaps</button><button class="btn pri" id="copyBrief">Copy strategy brief</button></header>
+
+<div class="grid g12">
+ <section class="card s4 c-rec"><div><h4>Open pipeline at risk</h4><div class="big" id="heroRec">—</div><small><b id="gapPct"></b> of your open pipeline needs attention</small><div id="recList"></div></div><div class="score"><div class="row"><small>Pipeline health</small><b id="score">0</b></div><div class="bar"><i id="scoreBar" style="width:0"></i></div><small id="doneCnt"></small></div></section>
+ <section class="card s3 c-ring"><div class="ch"><div><h3>Target attainment</h3><p>Won vs your target</p></div></div><div class="ringw"><div class="ring"><svg id="ring" viewBox="0 0 120 120"></svg><div class="rv"><b id="ringV">—</b><small id="ringSub">of target</small></div></div><div id="ringMeta"></div></div></section>
+ <section class="card s5 c-narr"><div class="ch"><div><h3>What happened</h3><p>Written from your data</p></div></div><ul id="narr"></ul></section>
+</div>
+<div id="kpis"></div>
+<div class="grid g12">
+ <section class="card s7 c-rev"><div class="ch"><div><h3>Revenue vs target</h3><p><span id="revSub"></span></p></div><div class="lg"><span><i style="background:var(--c1)"></i>Won</span><span><i style="background:var(--c2)"></i>Pipeline added</span><span id="tgtLg"><i style="background:#98a2b3"></i>Target</span></div></div><div class="chart" id="revChart"><div class="tt" id="revTT"></div></div></section>
+ <section class="card s5 c-bridge"><div class="ch"><div><h3>Pipeline by stage</h3><p>Open value now, and what closed in the period</p></div></div><div class="chart" id="bridge"></div></section>
+</div>
+<div class="grid g12">
+ <section class="card s4 c-mix"><div class="ch"><div><h3>Lead sources</h3><p>Share of new leads · win rate</p></div></div><div id="mix"></div></section>
+ <section class="card s4 c-resp"><div class="ch"><div><h3>Speed to first touch → win rate</h3><p>All clients added in Pulse</p></div><div class="lg"><span><i style="background:var(--tot)"></i>% of leads</span><span><i style="background:var(--pos)"></i>Win rate</span></div></div><div class="chart" id="respChart"></div><p id="respNote" style="margin-top:10px;color:var(--body);font-size:13px"></p></section>
+ <section class="card s4 c-loss"><div class="ch"><div><h3>Why deals are lost</h3><p>Lost in this period</p></div></div><div id="loss"></div></section>
+</div>
+<div class="grid g12"><section class="card s12 c-fun"><div class="ch"><div><h3>Funnel</h3><p>Leads added in this period: how far they got, and where they dropped</p></div></div><div class="scroll" id="funnelT"></div></section></div>
+<div id="gapsSec"></div>
+<div class="grid g12">
+ <section class="card s8 c-gaps"><div class="ch"><div><h3>Where you’re lacking</h3><p>Ranked by pipeline value at risk · tick actions as you do them</p></div></div><div id="gaps"></div></section>
+ <div class="col s4">
+  <section class="card c-heat"><div class="ch"><div><h3>When follow-ups get done</h3><p>Completed follow-ups by day and hour</p></div></div><div id="heat"></div></section>
+  <section class="card c-coh"><div class="ch"><div><h3>Monthly cohorts</h3><p>Leads by month added · how many were won</p></div></div><div id="cohort"></div></section>
+ </div>
+</div>
+<div class="grid g12">
+ <section class="card s6 c-src"><div class="ch"><div><h3>Lead source quality</h3><p>Leads added in this period · click a header to sort</p></div></div><div class="scroll" id="srcT"></div></section>
+ <section class="card s6 c-rep"><div class="ch"><div><h3>You vs Jarvis</h3><p>Follow-ups due in this period</p></div></div><div class="scroll" id="repT"></div></section>
+</div>
+<div class="grid g12"><section class="card s12 c-deals"><div class="ch"><div><h3>Deals at risk</h3><p><span id="dealsSum"></span></p></div></div><div class="scroll" id="dealsT"></div></section></div>
+</div>
 <div class="toast" id="toast"></div>
-<script src="assets/store.js"></script>
-<script src="assets/shell.js"></script>
-<script>
-Shell.init({page:'analytics'});
-</script>
-<script src="assets/analytics.js"></script>
+<script src="/assets/store.js"></script>
+<script src="/assets/shell.js"></script>
+<script src="/assets/analytics.js"></script>
 </body></html>

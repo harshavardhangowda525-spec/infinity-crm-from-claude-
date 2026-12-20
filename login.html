@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pulse — Sign in</title>
-<link rel="stylesheet" href="assets/pulse.css"><link rel="stylesheet" href="assets/crm.css">
+<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css">
 <style>
 .lg-wrap{min-height:100vh;display:grid;place-items:center;padding:24px}
 .lg-card{width:min(420px,100%);padding:30px}
@@ -28,8 +28,8 @@
 document.getElementById('f').onsubmit=async e=>{
  e.preventDefault();const err=document.getElementById('err');err.textContent='';
  const b=e.target.querySelector('button');b.disabled=true;b.textContent='Signing in…';
- try{const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({password:document.getElementById('pw').value})});
-  if(r.ok){location.href='index.html';return}
+ try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({password:document.getElementById('pw').value})});
+  if(r.ok){location.href='/';return}
   err.textContent=r.status===401?'That password isn’t right.':'Could not sign in ('+r.status+').';
  }catch(x){err.textContent='No connection. Try again.'}
  b.disabled=false;b.textContent='Sign in';

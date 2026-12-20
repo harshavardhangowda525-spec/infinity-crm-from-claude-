@@ -13,7 +13,7 @@ A day-to-day CRM for Infinity Web & Apps. It's built on the Pulse Bento design a
   - Status tabs, search and filters
   - A sortable table
   - CSV export
-- **Analytics** (`analytics.html`): the Pulse analytics view. It shows sample figures for now.
+- **Analytics** (`/analytics`): revenue, pipeline, funnel, lead sources, follow-up discipline and deals at risk, all computed from your real clients and follow-ups.
 - **Jarvis** (`jarvis.html`)
   - Link and number
   - Permissions and rules (quiet hours, approval limit)
@@ -41,7 +41,7 @@ https://pulse-crm-alpha.vercel.app. Sign in with `APP_PASSWORD`.
 
 ## Run locally
 
-Opening `index.html` from disk (or adding `?local` to the address) runs in offline mode with sample data saved in the browser.
+Adding `?local` to the address runs in offline mode: data stays in this browser only and starts empty.
 
 ## Jarvis
 

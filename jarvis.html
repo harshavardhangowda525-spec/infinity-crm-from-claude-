@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pulse — Jarvis</title>
-<link rel="stylesheet" href="assets/pulse.css"><link rel="stylesheet" href="assets/crm.css">
+<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css">
 </head><body>
 <div class="wrap">
 <header id="shell"></header>
@@ -54,7 +54,7 @@
     <div style="display:flex;gap:8px;margin-top:10px;align-items:center"><button class="btn pri" id="apply">Apply results</button><span class="hint" id="impMsg"></span></div>
   </section>
   <section class="card s5">
-    <div class="ch"><div><h3>The format</h3><p>Same JSON the server API will use</p></div><a class="btn" href="docs/JARVIS_API.md">Full spec</a></div>
+    <div class="ch"><div><h3>The format</h3><p>Same JSON the server API will use</p></div><a class="btn" href="https://github.com/harshavardhangowda525-spec/infinity-crm-from-claude-/blob/main/docs/JARVIS_API.md" target="_blank" rel="noopener">Full spec</a></div>
 <pre class="code" style="max-height:none"><b>// Pulse → Jarvis (queue)</b>
 [{ "followupId": "f3",
    "due": "2026-12-20T09:30:00Z",
@@ -84,15 +84,15 @@
   <section class="card s5">
     <div class="ch"><div><h3>Your data</h3><p id="dataSub"></p></div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="backup">Download backup</button><label class="btn" style="cursor:pointer">Restore backup<input type="file" id="restore" accept="application/json" hidden></label></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" id="sampleBtn">Reload sample data</button><button class="btn" id="clearBtn" style="color:var(--neg)">Start empty</button></div>
-    <div style="margin-top:10px"><a class="btn" href="api/logout">Sign out</a></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" id="clearBtn" style="color:var(--neg)">Erase all clients</button></div>
+    <div style="margin-top:10px"><a class="btn" href="/api/logout">Sign out</a></div>
     <p class="hint" style="margin-top:12px" id="dataHint"></p>
   </section>
 </div>
 </div>
 
-<script src="assets/store.js"></script>
-<script src="assets/shell.js"></script>
+<script src="/assets/store.js"></script>
+<script src="/assets/shell.js"></script>
 <script>
 (function(){
 const S=Store,$=s=>document.querySelector(s),esc=S.esc,J=()=>S.state.settings.jarvis;
@@ -148,8 +148,7 @@ $('#apply').onclick=()=>{
 };
 $('#backup').onclick=()=>dl('pulse-backup-'+new Date().toISOString().slice(0,10)+'.json',S.exportAll());
 $('#restore').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{try{S.importAll(t);Shell.toast('Backup restored')}catch(err){Shell.toast(err.message)}})};
-$('#sampleBtn').onclick=()=>{if(confirm('Replace everything with the sample clients?')){S.reset(false);Shell.toast('Sample data loaded')}};
-$('#clearBtn').onclick=()=>{if(confirm('Delete all clients and follow-ups and start empty? Download a backup first if you need it.')){S.reset(true);Shell.toast('Started empty')}};
+$('#clearBtn').onclick=()=>{if(confirm('Erase ALL clients, follow-ups and history? Download a backup first if you might need it.')&&prompt('Type ERASE to confirm')==='ERASE'){S.reset();Shell.toast('All clients erased')}};
 Shell.init({page:'jarvis',render,tick:render});
 })();
 </script>

@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pulse — Dashboard</title>
-<link rel="stylesheet" href="assets/pulse.css"><link rel="stylesheet" href="assets/crm.css">
+<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css">
 </head><body>
 <div class="wrap">
 <header id="shell"></header>
 
-<div class="ph"><div class="head"><h1 id="greet"></h1><p id="sub"></p></div><div class="sp"></div><span class="sample" id="sampleTag" hidden>Sample data · clear it on the Jarvis page</span><a class="btn pri" id="importCta" href="clients.html?import" hidden>Import clients from your old CRM</a></div>
+<div class="ph"><div class="head"><h1 id="greet"></h1><p id="sub"></p></div><div class="sp"></div><a class="btn pri" id="importCta" href="/clients?import" hidden>Import clients from your old CRM</a></div>
 
 <div class="grid g12">
   <section class="card s4 c-rec">
@@ -27,7 +27,7 @@
 
 <div class="grid g12">
   <section class="card s12">
-    <div class="ch"><div><h3>Board</h3><p>Drag a client to change its status · click to open</p></div><a class="btn" href="clients.html">Open client list →</a></div>
+    <div class="ch"><div><h3>Board</h3><p>Drag a client to change its status · click to open</p></div><a class="btn" href="/clients">Open client list →</a></div>
     <div class="board" id="board"></div>
   </section>
 </div>
@@ -38,14 +38,14 @@
     <ul class="tl" id="tl"></ul>
   </section>
   <section class="card s5">
-    <div class="ch"><div><h3>Jarvis is on it</h3><p>Next follow-ups in Jarvis’s queue</p></div><a class="btn" href="jarvis.html">Jarvis →</a></div>
+    <div class="ch"><div><h3>Jarvis is on it</h3><p>Next follow-ups in Jarvis’s queue</p></div><a class="btn" href="/jarvis">Jarvis →</a></div>
     <ul class="tl" id="jq"></ul>
   </section>
 </div>
 </div>
 
-<script src="assets/store.js"></script>
-<script src="assets/shell.js"></script>
+<script src="/assets/store.js"></script>
+<script src="/assets/shell.js"></script>
 <script>
 (function(){
 const S=Store,$=s=>document.querySelector(s),esc=S.esc;
@@ -57,7 +57,7 @@ function render(){
  const st=S.stats(),A=S.alerts(),h=new Date().getHours(),me=S.state.settings.owner;
  $('#greet').textContent=(h<12?'Good morning':h<18?'Good afternoon':'Good evening')+(me?', '+me:'');
  $('#sub').innerHTML=`${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})} · <b>${st.openN}</b> open deals worth <b>${S.inr(st.openV)}</b>${st.overdue?` · <b class="neg">${st.overdue} overdue</b>`:''}`;
- $('#sampleTag').hidden=!S.state.sample;$('#importCta').hidden=S.clients().length>0;
+ $('#importCta').hidden=S.clients().length>0;
 
  /* lime: today */
  const today=st.today.slice().sort((a,b)=>a.due-b.due), pend=today.filter(f=>!f.done), mine=pend.filter(f=>f.owner==='me').length;
@@ -81,7 +81,7 @@ function render(){
 
  /* status strip */
  const max=Math.max(1,...S.STATUSES.map(s=>st.by[s.k].n));
- $('#strip').innerHTML=S.STATUSES.map(s=>`<a class="kpi stc ${s.ki}" style="--d:${s.dot}" href="clients.html?status=${s.k}"><div class="k-l">${s.n}</div><div class="k-v num">${st.by[s.k].n}</div><div class="k-t">${S.inr(st.by[s.k].v)}</div><div class="bar" style="grid-column:1/-1"><i style="width:${st.by[s.k].n/max*100}%"></i></div></a>`).join('');
+ $('#strip').innerHTML=S.STATUSES.map(s=>`<a class="kpi stc ${s.ki}" style="--d:${s.dot}" href="/clients?status=${s.k}"><div class="k-l">${s.n}</div><div class="k-v num">${st.by[s.k].n}</div><div class="k-t">${S.inr(st.by[s.k].v)}</div><div class="bar" style="grid-column:1/-1"><i style="width:${st.by[s.k].n/max*100}%"></i></div></a>`).join('');
 
  /* board */
  const now=Date.now();
