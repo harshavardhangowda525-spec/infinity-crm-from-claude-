@@ -6,7 +6,7 @@
 <div class="wrap">
 <header id="shell"></header>
 
-<div class="ph"><div class="head"><h1 id="greet"></h1><p id="sub"></p></div><div class="sp"></div><span class="sample" id="sampleTag" hidden>Sample data · clear it on the Jarvis page</span></div>
+<div class="ph"><div class="head"><h1 id="greet"></h1><p id="sub"></p></div><div class="sp"></div><span class="sample" id="sampleTag" hidden>Sample data · clear it on the Jarvis page</span><a class="btn pri" id="importCta" href="clients.html?import" hidden>Import clients from your old CRM</a></div>
 
 <div class="grid g12">
   <section class="card s4 c-rec">
@@ -57,7 +57,7 @@ function render(){
  const st=S.stats(),A=S.alerts(),h=new Date().getHours(),me=S.state.settings.owner;
  $('#greet').textContent=(h<12?'Good morning':h<18?'Good afternoon':'Good evening')+(me?', '+me:'');
  $('#sub').innerHTML=`${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})} · <b>${st.openN}</b> open deals worth <b>${S.inr(st.openV)}</b>${st.overdue?` · <b class="neg">${st.overdue} overdue</b>`:''}`;
- $('#sampleTag').hidden=!S.state.sample;
+ $('#sampleTag').hidden=!S.state.sample;$('#importCta').hidden=S.clients().length>0;
 
  /* lime: today */
  const today=st.today.slice().sort((a,b)=>a.due-b.due), pend=today.filter(f=>!f.done), mine=pend.filter(f=>f.owner==='me').length;

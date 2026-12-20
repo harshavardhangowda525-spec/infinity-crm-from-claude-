@@ -307,6 +307,54 @@
     emit(); return res;
   }
 
+  /* ---------- import from a previous CRM ----------
+     rows: [{ name, contact, phone, email, category, service, value, source, status, createdAt, wonAt,
+              lastContactAt, lastContactNote, notes, next: { due, channel, note, owner } }]
+     mode: 'skip' (keep existing, ignore duplicates) | 'update' (fill in existing clients) */
+  function importClients(rows, mode) {
+    const out = { added: 0, updated: 0, skipped: 0 };
+    if (!Array.isArray(rows)) return out;
+    const str = (v, n = 300) => (v == null ? '' : String(v)).trim().slice(0, n);
+    const num = v => { const t = +v; return isFinite(t) && t > 0 ? t : null; };
+    const digits = p => (p || '').replace(/\D/g, '').slice(-10);
+    const byPhone = {}, byName = {};
+    S.clients.forEach(c => { if (digits(c.phone).length >= 8) byPhone[digits(c.phone)] = c; byName[c.name.toLowerCase()] = c; });
+    rows.slice(0, 20000).forEach(r => {
+      const name = str(r.name, 160); if (!name) { out.skipped++; return; }
+      const ph = digits(r.phone);
+      const dup = (ph.length >= 8 && byPhone[ph]) || byName[name.toLowerCase()];
+      const status = ORDER[r.status] != null ? r.status : 'new';
+      const created = Math.min(num(r.createdAt) || Date.now(), Date.now());
+      const fields = { contact: str(r.contact, 120), phone: str(r.phone, 40), email: str(r.email, 160), category: str(r.category, 80), service: str(r.service, 80), source: str(r.source, 80) };
+      if (dup) {
+        if (mode !== 'update') { out.skipped++; return; }
+        Object.keys(fields).forEach(k => { if (fields[k]) dup[k] = fields[k]; });
+        if (num(r.value)) dup.value = Math.round(num(r.value));
+        if (r.notes) dup.notes = (dup.notes ? dup.notes + '\n' : '') + str(r.notes, 4000);
+        if (r.status && ORDER[r.status] != null && dup.status !== status) { dup.history.push({ at: Date.now(), from: dup.status, to: status, by: 'me' }); dup.status = status; }
+        importExtras(dup, r); dup.updatedAt = Date.now(); out.updated++; return;
+      }
+      const c = Object.assign({ id: uid('c'), name, value: Math.round(num(r.value) || 0), status, createdAt: created,
+        updatedAt: Math.max(created, num(r.lastContactAt) || 0) || created, wonAt: status === 'won' ? (num(r.wonAt) || num(r.lastContactAt) || created) : null,
+        notes: str(r.notes, 4000), history: [{ at: created, from: null, to: status, by: 'me' }] }, fields);
+      if (!c.category) c.category = 'Other'; if (!c.service) c.service = 'Website'; if (!c.source) c.source = 'Imported';
+      S.clients.push(c);
+      S.activity.push({ id: uid('a'), clientId: c.id, at: created, by: 'me', type: 'created', text: 'Imported from previous CRM' + (status !== 'new' ? ' as ' + name_(status) : '') + '.' });
+      importExtras(c, r);
+      if (ph.length >= 8) byPhone[ph] = c; byName[name.toLowerCase()] = c;
+      out.added++;
+    });
+    function importExtras(c, r) {
+      if (num(r.lastContactAt)) S.activity.push({ id: uid('a'), clientId: c.id, at: Math.min(num(r.lastContactAt), Date.now()), by: 'me', type: 'note', text: r.lastContactNote ? 'Last contact: ' + str(r.lastContactNote, 1000) : 'Last contact (from previous CRM).' });
+      const n = r.next || {};
+      if (num(n.due) && !['won', 'lost'].includes(c.status))
+        S.followups.push({ id: uid('f'), clientId: c.id, due: num(n.due), channel: LISTS.channels.includes(n.channel) ? n.channel : 'Call', owner: n.owner === 'jarvis' ? 'jarvis' : 'me', note: str(n.note, 500), done: false, doneAt: null, outcome: '', doneBy: null, createdAt: Date.now() });
+    }
+    if (out.added || out.updated) { S.sample = false; emit(); }
+    return out;
+  }
+  const name_ = k => (STATUSES.find(s => s.k === k) || { n: k }).n;
+
   function exportAll() { return JSON.stringify(S, null, 2); }
   function importAll(json) { const d = typeof json === 'string' ? JSON.parse(json) : json; if (!d || d.v !== 1 || !Array.isArray(d.clients)) throw new Error('Not a Pulse CRM export'); const keep = S.settings; S = d; if (!S.settings) S.settings = keep; normalize(); emit(); }
   function reset(empty) { const keep = S.settings; S = empty ? blank() : seed(); S.settings = keep; normalize(); emit(); }
@@ -314,7 +362,7 @@
   const name = k => (STATUSES.find(s => s.k === k) || { n: k || '—' }).n;
 
   /* ---------- operations: the only way state changes. Same code runs in the browser and on the server. ---------- */
-  const OPS = { addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset };
+  const OPS = { addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset, importClients };
   function applyOp(nm, args) {
     if (!Object.prototype.hasOwnProperty.call(OPS, nm)) throw new Error('Unknown operation ' + nm);
     return OPS[nm].apply(null, Array.isArray(args) ? args : []);

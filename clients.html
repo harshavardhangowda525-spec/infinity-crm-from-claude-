@@ -7,7 +7,7 @@
 <header id="shell"></header>
 
 <div class="ph"><div class="head"><h1>Clients</h1><p id="sub"></p></div><div class="sp"></div>
-  <button class="btn" id="exportCsv">Export CSV</button></div>
+  <button class="btn" id="importCsv">Import CSV</button><button class="btn" id="exportCsv">Export CSV</button></div>
 
 <div class="filters">
   <div class="seg" id="segS" role="tablist" aria-label="Status"><span class="pill"></span></div>
@@ -27,6 +27,7 @@
 
 <script src="assets/store.js"></script>
 <script src="assets/shell.js"></script>
+<script src="assets/importer.js"></script>
 <script>
 (function(){
 const S=Store,$=s=>document.querySelector(s),esc=S.esc;
@@ -81,6 +82,8 @@ $('#fCat').onchange=e=>{F.cat=e.target.value;render()};
 $('#fSvc').onchange=e=>{F.svc=e.target.value;render()};
 $('#fOwn').onchange=e=>{F.own=e.target.value;render()};
 addEventListener('resize',pill);
+$('#importCsv').onclick=()=>Importer.open();
+if(new URLSearchParams(location.search).has('import'))(S.ready||Promise.resolve()).then(()=>Importer.open());
 $('#exportCsv').onclick=()=>{
  const R=rows(),cell=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
  const csv=[['Business','Contact','Phone','Email','Category','Service','Value','Source','Status','Next follow-up','Owner','Added'].map(cell).join(',')]

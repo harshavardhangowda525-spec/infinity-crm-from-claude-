@@ -64,7 +64,7 @@
     return d;
   }
   function closeDrawer() { const d = $('#drawer'); if (!d) return; d.classList.remove('on'); $('#scrim').classList.remove('on'); openId = null; drawerKind = null; const u = new URL(location); if (u.searchParams.has('id')) { u.searchParams.delete('id'); history.replaceState(null, '', u); } }
-  const opts = (list, sel) => list.map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const opts = (list, sel) => (sel && !list.includes(sel) ? [sel, ...list] : list).map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('');
   const isoDay = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
   const hhmm = t => S.time(t);
 
@@ -210,5 +210,5 @@
     if (q.get('id')) (S.ready || Promise.resolve()).then(() => openClient(q.get('id')));
     if (q.get('add') != null) openAdd();
   }
-  window.Shell = { init, openClient, openAdd, closeDrawer, toast, stPill, who, dot };
+  window.Shell = { init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
 })();

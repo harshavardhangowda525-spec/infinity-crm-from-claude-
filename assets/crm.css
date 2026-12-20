@@ -134,3 +134,12 @@ select.in{appearance:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns='
 
 @media(max-width:1200px){.strip{grid-template-columns:repeat(3,1fr)}.nav{margin-left:0}}
 @media(max-width:640px){.strip{grid-template-columns:repeat(2,1fr)}.f,.kv{grid-template-columns:1fr}.stepper{grid-template-columns:repeat(3,1fr)}.nav a{padding:7px 11px}}
+
+/* CSV import */
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:140px;border-radius:20px;border:2px dashed var(--line2);background:var(--thbg);cursor:pointer;text-align:center;transition:.2s}
+.drop:hover,.drop.over{border-color:var(--acc);background:#e4defe}
+.drop b{font-size:15px}.drop span{color:var(--mut);font-size:12.5px}
+.smap{display:grid;gap:8px}
+.smr{display:grid;grid-template-columns:1fr 170px;gap:10px;align-items:center;font-size:13px}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.t.pv{font-size:12.5px}.t.pv td,.t.pv th{padding:9px 6px}.t.pv td:first-child{white-space:normal}
