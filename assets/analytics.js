@@ -294,12 +294,13 @@ function renderCohort(m) {
   $('#cohort').innerHTML = `<table class="t cohort"><thead><tr><th>Month</th><th class="r">Leads</th><th class="r">Contacted</th><th class="r">Quoted</th><th class="r">Won</th></tr></thead><tbody>${m.cohort.map(c => `<tr><td><b>${c.c}</b></td><td class="r">${c.n || '—'}</td><td class="r">${c.n ? chip(c.cont) : ''}</td><td class="r">${c.n ? chip(c.quo) : ''}</td><td class="r" title="${inr(c.wonV)}">${c.n ? c.won : ''}</td></tr>`).join('')}</tbody></table>`;
 }
 
-function sortable(id, rows, cols, key, rowAttr) {
+function sortable(id, rows, cols, key, rowAttr, limit) {
   const el = $(id), St = STATE.sort[id] || (STATE.sort[id] = { k: key, d: -1 });
   if (!rows.length) { el.innerHTML = empty('Nothing in this period.'); return; }
   const val = v => v == null ? -Infinity : v;
-  const draw = () => { const R = [...rows].sort((a, b) => (val(a[St.k]) > val(b[St.k]) ? 1 : val(a[St.k]) < val(b[St.k]) ? -1 : 0) * St.d); const mx = {}; cols.forEach(c => { if (c.bar) mx[c.k] = Math.max(1, ...rows.map(r => r[c.k] || 0)); });
-    el.innerHTML = `<table class="t"><thead><tr>${cols.map(c => `<th class="${c.r ? 'r' : ''} ${St.k === c.k ? 'on' : ''}" data-k="${c.k}" scope="col">${c.h}<em>${St.k === c.k ? (St.d < 0 ? '↓' : '↑') : ''}</em></th>`).join('')}</tr></thead><tbody>${R.map(r => `<tr ${rowAttr ? rowAttr(r) : ''}>${cols.map(c => { const v = r[c.k], t = v == null ? '—' : c.f ? c.f(v, r) : esc(v), cl = (v != null && c.cls ? c.cls(v, r) : '') + (c.r ? ' r num' : ''); return `<td class="${cl}">${c.bar ? `<div class="cb"><span>${t}</span><div class="bar"><i style="width:${(v || 0) / mx[c.k] * 100}%"></i></div></div>` : t}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  const draw = () => { const All = [...rows].sort((a, b) => (val(a[St.k]) > val(b[St.k]) ? 1 : val(a[St.k]) < val(b[St.k]) ? -1 : 0) * St.d), R = limit && !St.all ? All.slice(0, limit) : All; const mx = {}; cols.forEach(c => { if (c.bar) mx[c.k] = Math.max(1, ...rows.map(r => r[c.k] || 0)); });
+    el.innerHTML = `<table class="t"><thead><tr>${cols.map(c => `<th class="${c.r ? 'r' : ''} ${St.k === c.k ? 'on' : ''}" data-k="${c.k}" scope="col">${c.h}<em>${St.k === c.k ? (St.d < 0 ? '↓' : '↑') : ''}</em></th>`).join('')}</tr></thead><tbody>${R.map(r => `<tr ${rowAttr ? rowAttr(r) : ''}>${cols.map(c => { const v = r[c.k], t = v == null ? '—' : c.f ? c.f(v, r) : esc(v), cl = (v != null && c.cls ? c.cls(v, r) : '') + (c.r ? ' r num' : ''); return `<td class="${cl}">${c.bar ? `<div class="cb"><span>${t}</span><div class="bar"><i style="width:${(v || 0) / mx[c.k] * 100}%"></i></div></div>` : t}</td>`; }).join('')}</tr>`).join('')}</tbody></table>${R.length < All.length ? `<div style="text-align:center;padding-top:12px"><button class="btn" data-more>Show all ${All.length}</button></div>` : ''}`;
+    const mb = $('[data-more]', el); if (mb) mb.onclick = () => { St.all = true; draw(); };
     $$('th', el).forEach(t => t.onclick = () => { const k = t.dataset.k; if (St.k === k) St.d *= -1; else { St.k = k; St.d = -1; } draw(); }); };
   draw();
 }
@@ -307,7 +308,7 @@ function renderTables(m) {
   const gc = (v, hi, lo, inv) => inv ? (v <= lo ? 'pos' : v <= hi ? 'warn' : 'neg') : (v >= hi ? 'pos' : v >= lo ? 'warn' : 'neg');
   sortable('#srcT', m.sources, [{ k: 'src', h: 'Source' }, { k: 'leads', h: 'Leads', r: 1, f: fmtN }, { k: 'won', h: 'Won', r: 1, f: fmtN }, { k: 'win', h: 'Win rate', r: 1, f: v => Math.round(v) + '%', cls: v => gc(v, 40, 20) }, { k: 'rev', h: 'Won ₹', r: 1, f: inr, bar: 1 }, { k: 'openV', h: 'Open ₹', r: 1, f: inr }, { k: 'avg', h: 'Avg deal', r: 1, f: inr }], 'leads');
   sortable('#repT', m.reps, [{ k: 'rep', h: 'Who' }, { k: 'due', h: 'Due', r: 1, f: fmtN }, { k: 'done', h: 'Done', r: 1, f: fmtN }, { k: 'ontime', h: 'On time', r: 1, f: v => Math.round(v) + '%', cls: v => gc(v, 85, 60) }, { k: 'overdue', h: 'Overdue now', r: 1, f: fmtN, cls: v => v ? 'neg' : 'pos' }, { k: 'moves', h: 'Moved forward', r: 1, f: fmtN }, { k: 'touched', h: 'Clients touched', r: 1, f: fmtN }], 'done');
-  sortable('#dealsT', m.deals, [{ k: 'deal', h: 'Deal' }, { k: 'stage', h: 'Stage' }, { k: 'val', h: 'Value', r: 1, f: inr }, { k: 'idle', h: 'Idle', r: 1, f: v => v + ' d', cls: v => v >= 15 ? 'neg' : 'warn' }, { k: 'next', h: 'Next step' }, { k: 'issue', h: 'Blocker', cls: () => 'neg' }], 'val', r => `data-id="${r.id}" style="cursor:pointer" tabindex="0"`);
+  sortable('#dealsT', m.deals, [{ k: 'deal', h: 'Deal' }, { k: 'stage', h: 'Stage' }, { k: 'val', h: 'Value', r: 1, f: inr }, { k: 'idle', h: 'Idle', r: 1, f: v => v + ' d', cls: v => v >= 15 ? 'neg' : 'warn' }, { k: 'next', h: 'Next step' }, { k: 'issue', h: 'Blocker', cls: () => 'neg' }], 'val', r => `data-id="${r.id}" style="cursor:pointer" tabindex="0"`, 20);
   $('#dealsSum').textContent = m.deals.length ? `${m.deals.length} flagged · ${inr(m.deals.reduce((a, d) => a + d.val, 0))} at risk · click a row to open it` : (m.open.length ? 'Every open deal has a current next step' : 'No open deals');
 }
 
