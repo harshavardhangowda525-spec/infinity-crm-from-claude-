@@ -5,7 +5,9 @@
 </head><body>
 <div class="wrap">
 <header id="shell"></header>
-<div class="ph"><div class="head"><h1>Analytics</h1><p id="sub"></p></div><div class="sp"></div><button class="btn" id="edit">Update valuation</button></div>
+<div class="ph"><div class="head"><h1>Analytics</h1><p id="sub"></p></div><div class="sp"></div><div class="chips" id="tabs"><button data-t="">Valuation</button><button data-t="week">Your week</button></div><button class="btn" id="edit">Update valuation</button></div>
+<div id="weekV" hidden></div>
+<div id="valV">
 <section class="card" id="form" style="margin-bottom:14px" hidden><form class="f" id="vf">
   <div class="fl"><label for="v-low">Valuation now, from (₹)</label><input class="in" id="v-low" type="number" min="1" required></div>
   <div class="fl"><label for="v-high">Valuation now, to (₹)</label><input class="in" id="v-high" type="number" min="1" required></div>
@@ -17,6 +19,7 @@
   <section class="card s4 side" id="side"></section>
 </div>
 <section class="card"><div class="ch"><div><h3>Calls and status changes</h3><p id="since"></p></div></div><div id="bars"></div></section>
+</div>
 </div>
 
 <script src="/assets/store.js"></script>
@@ -31,7 +34,21 @@ function draw(){
  const g=$('#g'),w=g.clientWidth,v=V(),mid=(v.low+v.high)/2,top=Math.max(mid,v.target),y=n=>195-n/top*150,x=w-24;if(!w)return;
  g.innerHTML=`<path d="M20 195H${x}" stroke="#fff" stroke-opacity=".3"/><path d="M24 ${y(mid)}L${x} ${y(v.target)}V195H24Z" fill="#fff" opacity=".12"/><path d="M24 ${y(mid)}L${x} ${y(v.target)}" stroke="#d4ff58" stroke-width="4" stroke-dasharray="9 8" fill="none"/><circle cx="24" cy="${y(mid)}" r="8" fill="#d4ff58"/><circle cx="${x}" cy="${y(v.target)}" r="8" fill="#6a58ff" stroke="#d4ff58" stroke-width="4"/><text x="20" y="${y(mid)-46}">${span(v.low,v.high,short)}</text><text x="20" y="218">Now</text><text x="${w-14}" y="${y(v.target)-19}" text-anchor="end">${short(v.target)} target</text><text x="${w-14}" y="218" text-anchor="end">${S.date(new Date(v.by+'T00:00').getTime())}</text>`;
 }
+let back=0;
+function weekly(){
+ const d=new Date(S.monday(Date.now()));d.setDate(d.getDate()-7*back);const w=S.week(d.getTime()),m=Math.max(1,...w.days.map(x=>x.n)),top=w.calls?w.days.reduce((a,x)=>x.n>a.n?x:a):null,b=S.bestTime(),v=V(),mid=(v.low+v.high)/2,left=Math.round((new Date(v.by+'T00:00')-Shell.midnight())/S.DAY),h=x=>(x%12||12)+(x<12?' am':' pm'),of=r=>Math.round(r*10);
+ const dn=(x,o)=>new Date(x).toLocaleDateString('en-IN',{weekday:o});
+ $('#weekV').innerHTML=`<div class="wkn"><button class="btn" data-w="1">‹ Earlier</button><b>${S.date(w.days[0].at)} to ${S.date(w.days[6].at)}</b><button class="btn" data-w="-1" ${back?'':'disabled'}>Later ›</button></div>
+ <div class="strip4">${[['Calls made',w.calls,'ki2'],['Meetings booked',w.meetings,'ki7'],['Clients won',w.won,'ki1'],['Money received',S.inrFull(w.money),'ki0']].map(k=>`<div class="card ${k[2]}">${k[0]}<b>${k[1]}</b></div>`).join('')}</div>
+ <div class="grid g12 top2"><section class="card s7"><div class="ch"><div><h3>Calls each day</h3><p>${top?dn(top.at,'long')+' was your strongest day':'No calls counted this week'}</p></div></div><div class="wk">${w.days.map(x=>`<div><b>${x.n}</b><i style="height:${x.n/m*72}%;${top&&x.at===top.at?'background:#15132e':''}"></i>${dn(x.at,'short')}</div>`).join('')}</div></section>
+ <section class="card s5 limec"><p>Best time to call</p>${b?`<h2>${h(b.from)} to ${h(b.to)}</h2><p>About ${of(b.rate)} out of 10 people picked up. From ${h(b.worst.from)} to ${h(b.worst.to)} it was ${of(b.worst.rate)} out of 10.${S.state.settings.auto.retry?' Pulse puts retries in your best time.':''}</p>`:'<h2>Not enough calls yet</h2><p>Keep saving the result of each call. Pulse needs at least 10 calls in two different parts of the day.</p>'}</section></div>
+ <section class="card"><h3>Your ${short(v.target)} target</h3><p style="margin-top:6px">Valuation now: ${span(v.low,v.high,S.inrFull)}. ${mid>=v.target?'Target reached.':`${S.inr(v.target-mid)} still to go`+(left>0?`, with ${left} ${left===1?'day':'days'} left.`:'. The target date has passed.')}</p></section>`;
+}
+function tab(){const on=location.hash==='#week';$('#weekV').hidden=!on;$('#valV').hidden=on;$('#edit').hidden=on;document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',(b.dataset.t==='week')===on));if(!on)draw()}
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b){history.replaceState(null,'',b.dataset.t?'#week':'/analytics');tab()}};addEventListener('hashchange',tab);
+$('#weekV').onclick=e=>{const b=e.target.closest('[data-w]');if(b){back=Math.max(0,back+ +b.dataset.w);weekly()}};
 function render(){
+ weekly();tab();
  const v=V(),st=S.stats(),left=Math.round((new Date(v.by+'T00:00')-Shell.midnight())/S.DAY),pc=n=>Math.round(n/v.target*100)+'%',gap=n=>Math.max(0,v.target-n),x=n=>Math.round(v.target/n)+'×';
  $('#sub').textContent='Counting from '+S.date(S.state.settings.statsFrom)+'. Older data is left out.';
  $('#now').textContent=span(v.low,v.high,S.inrFull);

@@ -7,6 +7,7 @@
 <header id="shell"></header>
 <div class="ph"><div class="head"><h1>Today’s calls</h1><p id="sub"></p></div><div class="sp"></div><a class="btn pri" id="importCta" href="/clients?import" hidden>Import clients from your old CRM</a></div>
 <section class="card made" id="made"></section>
+<div class="grid g12 top2" id="dayG"><section class="card s8" id="dayC"></section><section class="card s4 dark" id="old" hidden></section></div>
 <div class="grid g12 top2">
   <section class="card s7 call" id="call">
     <div class="qt" id="qtabs" role="group" aria-label="Who to call"></div>
@@ -16,6 +17,7 @@
   </section>
   <section class="card s5"><div class="ch"><div><h3>Meetings booked</h3><p>Soonest first</p></div><a class="mini lnkb" href="/clients?status=meeting" id="allMt"></a></div><ul class="tl fl2" id="mts" style="margin-bottom:22px"></ul><div class="ch"><div><h3>Follow-ups</h3><p>Only clients you marked Follow up</p></div><a class="mini lnkb" href="/clients?status=followup" id="seeAll"></a></div><ul class="tl fl2" id="fus"></ul></section>
 </div>
+<div class="grid g12 top2"><section class="card s7"><div class="ch"><div><h3>Needs you</h3><p>Only the things Pulse can’t decide</p></div></div><div id="need"></div></section><section class="card s5"><div class="ch"><div><h3>Done for you</h3><p>What Pulse did since yesterday</p></div></div><div id="did"></div></section></div>
 <div class="strip" id="strip"></div>
 <section class="card">
   <div class="ch"><div><h3>Board</h3><p>Drag a client to another column to change the status · click to open</p></div></div>
@@ -37,6 +39,31 @@ const queue=()=>order(S.callQueue());
 const newLeads=()=>{const now=S.callQueue().filter(q=>q.c.status==='new').sort((a,b)=>(a.f?1:0)-(b.f?1:0)),ids=new Set(now.map(q=>q.c.id));
  return order(now.concat(S.clients().filter(c=>c.status==='new'&&!ids.has(c.id)).map(c=>({c,f:S.nextFollowup(c.id),later:1})).sort((a,b)=>(a.f?a.f.due:0)-(b.f?b.f.due:0))))};
 
+/* the morning plan, old call-backs, what needs you, what Pulse did */
+const li=(a,b,c)=>`<div class="it"><div><b>${a}</b><small>${b}</small></div>${c||''}</div>`;
+function plan(){
+ const T=S.today(),A=S.state.settings.auto,n=(x,a,b)=>x===1?a:b,up=S.state.spread,fresh=up&&Date.now()-up.at<S.DAY,late=T.late;
+ $('#dayC').innerHTML=`<div class="ch"><div><h3>Your day</h3><p>${A.morning?'Also sent to your phone at 9:00 once alerts are on in <a href="/automations">Automations</a>':'The morning alert is off'}</p></div></div><div class="dayp">${[[T.meetings,n(T.meetings,'meeting','meetings'),'/calendar'],[T.backs,n(T.backs,'call-back','call-backs'),'#call'],[T.leads,n(T.leads,'new lead','new leads'),'/clients?status=new'],[T.msgs,n(T.msgs,'message','messages'),'/messages']].map(x=>`<a href="${x[2]}"><b>${x[0]}</b>${x[1]}</a>`).join('')}</div>`;
+ const show=late>0||fresh;$('#old').hidden=!show;$('#dayC').className='card '+(show?'s8':'s12');
+ if(show)$('#old').innerHTML=late>0?`<p>Old call-backs</p><h2>${late} ${n(late,'is','are')} waiting</h2><p>Pulse can spread them over the next days, ${A.perDay} a day, and do the same each morning for any you miss.</p><button class="btn lime" data-act="spread">Spread them out</button>`:`<p>Old call-backs</p><h2>All spread out</h2><p>${up.n} moved, the last on ${S.date(up.until)}.</p><button class="btn lime" data-act="unspread">Undo</button>`;
+ const jv=S.followups({owner:'jarvis',done:false}).length,N=[];
+ S.state.replies.filter(r=>!r.done).slice(-4).reverse().forEach(r=>N.push(li(esc(r.name||'+'+r.from)+' replied','“'+esc(r.text.slice(0,90))+'”','<a class="btn pri" href="/messages">Reply</a>')));
+ S.payDue().slice(0,4).forEach(p=>N.push(li(esc(S.client(p.clientId).name),S.inrFull(S.nextPay(p))+' due '+S.date(p.payBy),'<a class="btn" href="/projects">Open</a>')));
+ if(jv&&S.state.settings.jarvis.linked)N.push(li(`${jv} ${n(jv,'follow-up is','follow-ups are')} waiting for Jarvis`,'If Jarvis isn’t working, nobody will do these',`<button class="btn" data-act="jarvis">Give them to me</button>`));
+ const R=S.noReply();R.slice(0,5).forEach(c=>N.push(li(`<button data-c="${c.id}">${esc(c.name)}</button>`,`No answer ${c.tries} times`,`<span class="row"><button class="btn" data-act="drop" data-v="${c.id}">Drop</button><button class="btn" data-act="again" data-v="${c.id}">Try again</button></span>`)));
+ $('#need').innerHTML=N.join('')+(R.length>5?`<p class="hint">and ${R.length-5} more that never answered</p>`:'')||'<p class="empty">Nothing right now</p>';
+ const from=Shell.midnight(-1),tries=S.clients().filter(c=>c.retrySet>=from&&(c.retryAt||S.nextFollowup(c.id))).length,D=S.state.did.filter(d=>d.at>=from).slice(-6).reverse().map(d=>li(esc(d.t),esc(d.s.slice(0,110))));
+ if(tries)D.unshift(li(`Planned the next try for ${tries} “No answer” ${n(tries,'client','clients')}`,'A few days later, at another time'));
+ $('#did').innerHTML=D.join('')||'<p class="empty">Nothing yet</p>';
+}
+function act(a,v){const t=Shell.token(),day=Shell.midnight(),c=v&&S.client(v);
+ if(a==='spread'){const r=S.spread({day,keep:true});Shell.toast(`${r.n} spread out, ${S.state.settings.auto.perDay} a day`,()=>S.undoSpread())}
+ else if(a==='unspread'){S.undoSpread();Shell.toast('Put back as it was')}
+ else if(a==='drop'){S.dropLead(v,{token:t});Shell.toast(`${c.name}: Rejected. No more calls.`,()=>S.undoLast(t))}
+ else if(a==='again'){S.tryAgain(v,{token:t,day});Shell.toast(`${c.name}: one more try planned`,()=>S.undoLast(t))}
+ else if(a==='jarvis'&&confirm('Turn Jarvis off and move its follow-ups to your call list?')){const r=S.jarvisOff();Shell.toast(`${r.n} moved to your call list. Jarvis is off.`)}
+}
+
 function render(){
  const st=S.stats(),Q=queue(),now=Date.now();
  $('#sub').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})+', '+Q.length+' still to call';
@@ -46,13 +73,14 @@ function render(){
  const calls=S.callsToday(),fu=calls.filter(c=>c.f).length,one=calls.length-fu;
  $('#made').innerHTML=`<div class="n"><b>${calls.length}</b><div><strong>${calls.length===1?'call':'calls'} made today</strong><small>${one} first ${one===1?'call':'calls'}, ${fu} follow-up ${fu===1?'call':'calls'}</small><button class="fix" onclick="Shell.openCalls()">Fix or reset</button></div></div><dl>${['notcontacted','contacted','accepted','rejected','followup','meeting'].map(k=>`<div style="--d:${Shell.dot(k)}"><dt>${k==='notcontacted'?'No answer':S.name(k)}</dt><dd>${calls.filter(c=>c.k===k).length}</dd></div>`).join('')}</dl>`;
 
+ plan();
  /* who to call now */
  const N=newLeads(),isNew=tab?tab==='new':N.length>0,L=isNew?N:Q,q=L[0];
  $('#qtabs').innerHTML=[['new','New leads',N.length],['all','Everyone to call',Q.length]].map(t=>`<button data-qt="${t[0]}" aria-pressed="${(t[0]==='new')===isNew}">${t[1]} <b>${t[2]}</b></button>`).join('');
  if(q){const c=q.c,d=S.dial(c.phone),info=[c.contact,c.service].filter(Boolean).join(' · '),note=(q.f&&q.f.note)||c.notes||'';
-  $('#callB').innerHTML=`<div><p>${q.later&&q.f?(q.f.owner==='jarvis'?'New lead, with Jarvis for ':'New lead, planned for ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):q.f&&q.f.channel==='Meeting'?'Meeting was '+S.when(q.f.due)+'. How did it go?':q.f?(c.status==='new'?'New lead, call-back due ':'Follow-up due ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):c.status==='new'?'New lead':'Next to call'}</p><h2>${esc(c.name)}</h2><p>${esc(info)}</p>${note?`<p style="margin-top:8px">${esc(note.length>160?note.slice(0,160)+'…':note)}</p>`:''}</div>
+  $('#callB').innerHTML=`<div><p>${q.later&&q.f?(q.f.owner==='jarvis'?'New lead, with Jarvis for ':'New lead, planned for ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):q.f&&q.f.channel==='Meeting'?'Meeting was '+S.when(q.f.due)+'. How did it go?':q.f?(c.status==='new'?'New lead, call-back due ':'Follow-up due ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):c.retryAt?`Try ${(c.tries||0)+1} of ${S.state.settings.auto.retryMax}: no answer last time`:c.status==='new'?'New lead':'Next to call'}</p><h2>${esc(c.name)}</h2><p>${esc(info)}</p>${note?`<p style="margin-top:8px">${esc(note.length>160?note.slice(0,160)+'…':note)}</p>`:''}</div>
   <div class="ph0">${esc(c.phone||'No phone saved')}</div>
-  <div class="row">${d?`<a class="btn pri" href="tel:+${d}">Call</a><a class="btn w" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn w" data-skip="${c.id}">Skip for now</button><button class="btn w" data-give="${c.id}">Give to Jarvis</button><button class="btn w" data-c="${c.id}">Open client</button></div>
+  <div class="row">${d?`<a class="btn pri" href="tel:+${d}">Call</a><a class="btn w" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn w" data-skip="${c.id}">Skip for now</button><a class="btn w" href="/quote?client=${c.id}">Make a quote</a><button class="btn w" data-c="${c.id}">Open client</button></div>
   <div><p style="margin-bottom:8px">How did it go? One tap saves it and brings up the next client.</p><div class="out">${[['noanswer','No answer','notcontacted'],...['contacted','accepted','rejected','followup','meeting'].map(k=>[k,S.name(k),k])].map(o=>`<button style="--d:${Shell.dot(o[2])}" data-res="${o[0]}" data-id="${c.id}">${o[1]}</button>`).join('')}</div></div>`}
  else $('#callB').innerHTML=isNew?'<div><h2>No new leads left</h2><p>Add one below, or <a href="/clients?import">import a file</a>.</p></div>':'<div><h2>All calls done</h2><p>Add a lead below to keep going.</p></div>';
  const more=isNew?L.slice(1,6):[];
@@ -85,6 +113,7 @@ document.addEventListener('click',e=>{
  const mt=e.target.closest('[data-meet]');if(mt){Shell.setStatus(mt.dataset.meet,'meeting');return}
  const dt=e.target.closest('[data-date]');if(dt){Shell.setStatus(dt.dataset.date,'followup');return}
  const gv=e.target.closest('[data-give]');if(gv){Shell.setStatus(gv.dataset.give,'followup',false,'jarvis');return}
+ const ac=e.target.closest('[data-act]');if(ac){act(ac.dataset.act,ac.dataset.v);return}
  const tk=e.target.closest('[data-take]');if(tk){Shell.takeOver(tk.dataset.take);return}
  const c=e.target.closest('[data-c]');if(c){Shell.openClient(c.dataset.c);return}
  const d=e.target.closest('.dc');if(d)Shell.openClient(d.dataset.id);

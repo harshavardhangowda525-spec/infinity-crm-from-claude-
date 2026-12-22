@@ -4,6 +4,8 @@
   "description": "Pulse CRM: static pages + Vercel functions on Neon Postgres",
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
-    "@vercel/functions": "^4.0.7"
+    "@vercel/functions": "^4.0.7",
+    "pdfkit": "^0.21.0",
+    "web-push": "^4.0.0"
   }
 }

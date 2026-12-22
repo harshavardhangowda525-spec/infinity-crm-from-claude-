@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse — Automations</title>
+<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css">
+</head><body>
+<div class="wrap">
+<header id="shell"></header>
+<div class="ph"><div class="head"><h1>Automations</h1><p>Runs online. Your laptop can be off.</p></div></div>
+<div class="grid g12 top2">
+  <section class="card s7"><div class="ch"><div><h3>What runs by itself</h3><p>Switch anything off at any time</p></div></div><div id="au"></div></section>
+  <div class="s5" style="display:grid;gap:14px;align-content:start">
+    <section class="card" id="ph"></section>
+    <section class="card"><div class="ch"><div><h3>How WhatsApp messages go out</h3></div></div><div role="radiogroup" aria-label="How WhatsApp messages go out" id="mode"></div></section>
+  </div>
+</div>
+<div class="grid g12 top2"><section class="card s6" id="wa"></section><section class="card s6" id="site"></section></div>
+<div class="grid g12 top2"><section class="card s6" id="bk"></section><section class="card s6" id="jv"></section></div>
+</div>
+<script src="/assets/store.js"></script>
+<script src="/assets/shell.js"></script>
+<script>
+(function(){
+const S=Store,$=s=>document.querySelector(s),esc=S.esc;
+const A=()=>S.state.settings.auto,local=/[?&]local\b/.test(location.search);
+const api=(u,b)=>fetch(u,b?{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{credentials:'same-origin',cache:'no-store'}).then(r=>r.json().then(j=>{if(!r.ok)throw new Error(j.error||'Something went wrong');return j}));
+const LIST=()=>[['spread','Clear old call-backs',`Each morning, missed ones move to the next free days, ${A().perDay} a day`],['retry','Retry after “No answer”',`${A().retryDays} days later at another time, stops after ${A().retryMax} tries`],['morning','Morning plan','About 9:00 am, on your phone'],['remind','Meeting reminders','The day before, and about 2 hours before'],['missed','“Tried calling you” message','Once per client after the first missed call. You tap to send each one.'],['leads','Leads from your website','Straight into New leads, with an alert'],['projects','Projects and payments','Starts when a client is Accepted. Shows payments 2 days before they’re due.'],['quotes','Quick quotes','Plans a call 2 days after sending'],['weekly','Weekly report','Sunday, about 7:00 pm'],['backup','Nightly backup','About 2:00 am, keeps the last 30']];
+let W=null,B=null,P=null,sub=null,form=false;
+function render(){
+ const f=document.activeElement&&document.activeElement.dataset?document.activeElement.dataset.sw:null;
+ $('#au').innerHTML=LIST().map(a=>`<div class="it"><div><b id="al-${a[0]}">${a[1]}</b><small>${a[2]}</small></div><button class="sw" role="switch" aria-checked="${!!A()[a[0]]}" aria-labelledby="al-${a[0]}" data-sw="${a[0]}"></button></div>`).join('');
+ if(f)$(`[data-sw="${f}"]`).focus();
+ const ok=W&&W.connected,m=A().mode==='auto'&&ok?'auto':'tap';
+ $('#mode').innerHTML=[['auto','Fully automatic','Official WhatsApp for businesses. Pulse sends by itself, even with your laptop off. Meta charges a small amount for each message.'+(ok?'':' Connect it below first.')],['tap','One tap','Free. Pulse writes the message and opens your own WhatsApp. You press send.']].map(o=>`<button class="opt" role="radio" aria-checked="${m===o[0]}" data-mode="${o[0]}" ${o[0]==='auto'&&!ok?'disabled':''}><b>${o[1]}</b><span>${o[2]}</span></button>`).join('');
+ const j=S.state.settings.jarvis.linked,n=S.followups({owner:'jarvis',done:false}).length;
+ $('#jv').innerHTML=`<div class="ch"><div><h3>Jarvis</h3><p>${j?'On. None of these automations need it.':'Off. None of these automations need it.'}</p></div></div>${n?`<p style="margin-bottom:12px">${n} ${n===1?'follow-up is':'follow-ups are'} waiting for Jarvis. If it isn’t working, nobody will do them.</p>`:''}<div class="row">${j||n?`<button class="btn pri" id="jOff">Turn Jarvis off${n?' and give them to me':''}</button>`:''}<a class="btn soft" href="/jarvis">Jarvis settings</a></div>`;
+ site();
+}
+function site(){
+ if(document.activeElement&&$('#site').contains(document.activeElement))return;const k=A().siteKey,u=location.origin+'/api/lead?k='+k;
+ const code=`<form action="${u}" method="post">\n  <input name="name" placeholder="Your name" required>\n  <input name="phone" type="tel" placeholder="Phone / WhatsApp" required>\n  <textarea name="message" placeholder="What do you need?"></textarea>\n  <input name="company_url" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">\n  <button>Send enquiry</button>\n</form>`;
+ $('#site').innerHTML=`<div class="ch"><div><h3>Leads from your website</h3><p>${k?'Paste this form into your website':'Connect the enquiry form on your website'}</p></div></div>`+(k?`<label class="lbl" for="sc">Form code</label><span class="cp"><textarea class="in" id="sc" readonly>${esc(code)}</textarea></span><div class="row" style="margin-top:12px"><button class="btn pri" data-copy="sc">Copy the code</button><button class="btn soft" id="nk">Change the key</button></div><p class="hint" style="margin-top:10px">Already have a form? Give this code to whoever looks after the site and ask them to send the same fields to that address.</p>`:'<button class="btn pri" id="nk">Create my form</button>');
+}
+const wait='<p class="hint">Checking…</p>';
+function phone(){const can='serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window,ios=/iPhone|iPad/.test(navigator.userAgent);
+ $('#ph').innerHTML=`<div class="ch"><div><h3>Alerts on this device</h3><p>${sub?'On. Your morning plan, new leads and message reminders arrive here.':'For your morning plan, new leads and message reminders'}</p></div></div>${!can?`<p>${ios?'On iPhone: tap Share, then Add to Home Screen. Open Pulse from there and turn alerts on.':'This browser can’t show alerts. Try Chrome.'}</p>`:!P?wait:`<div class="row">${sub?'<button class="btn pri" data-ph="test">Send a test</button><button class="btn soft" data-ph="off">Turn off</button>':'<button class="btn pri" data-ph="on">Turn on alerts</button>'}</div><p class="hint" style="margin-top:10px">Turn them on once on each phone or computer. ${P.count} ${P.count===1?'device has':'devices have'} alerts on.</p>`}`}
+function wa(){const nm={APPROVED:'Approved',PENDING:'Waiting for Meta',REJECTED:'Not approved',MISSING:'Not sent yet'};
+ $('#wa').innerHTML=`<div class="ch"><div><h3>Official WhatsApp</h3><p>${W&&W.connected?esc(`${W.name} ${W.number}`):'Only needed for fully automatic sending'}</p></div>${W&&W.connected?'<span class="tag g">Connected</span>':''}</div>`+(!W?wait:W.connected?
+ `${W.error?'<p class="gerr" role="alert">WhatsApp access has ended. Tap Change details and enter a new access token.</p>':''}${Object.entries(S.TEMPLATES).map(([k,t])=>{const s=W.tpl[t.tpl]||'MISSING';return `<div class="it"><div><b>${t.n}</b></div><span class="tag ${s==='APPROVED'?'g':s==='PENDING'?'y':'r'}">${nm[s]||s.toLowerCase()}</span></div>`}).join('')}${W.tplError?`<p class="hint">Meta said: ${esc(W.tplError)}</p>`:''}
+ ${W.heard?'':`<p style="margin:14px 0 6px"><b>To see replies in Pulse:</b> in your Meta app, open WhatsApp, Configuration. Paste these under Webhook, then subscribe to <b>messages</b>.</p><span class="cp"><input class="in" readonly id="hk" aria-label="Callback URL" value="${esc(W.hook)}"><button class="mini" data-copy="hk">Copy</button></span><span class="cp"><input class="in" readonly id="hv" aria-label="Verify token" value="${esc(W.verify||'')}"><button class="mini" data-copy="hv">Copy</button></span>`}
+ <div class="row" style="margin-top:14px"><button class="btn pri" data-wa="check">Check again</button><button class="btn soft" data-wa="edit">Change details</button><button class="btn soft" data-wa="disconnect">Disconnect</button></div>${form?fields():''}`
+ :`<p>Use a separate number, not the one you call from. You need:</p><ol class="stp"><li>A <a href="https://business.facebook.com" target="_blank" rel="noopener">Meta Business account</a> with a payment method.</li><li>An app with WhatsApp added, in <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Meta for Developers</a>, with your number registered in it.</li><li>From WhatsApp, API setup: the <b>phone number ID</b> and <b>WhatsApp Business account ID</b>.</li><li>From Business settings, System users: a permanent <b>access token</b> with whatsapp_business_messaging and whatsapp_business_management.</li><li>From App settings, Basic: the <b>app secret</b>.</li></ol>${fields()}`)}
+const fields=()=>`<form id="wf" autocomplete="off" style="margin-top:14px"><div class="f"><div class="fl"><label for="w1">Phone number ID</label><input class="in" id="w1" inputmode="numeric" required></div><div class="fl"><label for="w2">Business account ID</label><input class="in" id="w2" inputmode="numeric" required></div><div class="fl full"><label for="w3">Access token</label><input class="in" id="w3" type="password" autocomplete="new-password" required></div><div class="fl full"><label for="w4">App secret</label><input class="in" id="w4" type="password" autocomplete="new-password" required></div></div><p class="hint" style="margin:8px 0 12px">Stored encrypted and never shown again. Don’t paste them in a chat.</p><button class="btn pri">Save and connect</button></form>`;
+function bk(){$('#bk').innerHTML=`<div class="ch"><div><h3>Backups</h3><p>Every client, note, meeting and payment</p></div><button class="btn soft" data-bk="now">Back up now</button></div>${!B?wait:B.length?B.slice(0,6).map(b=>`<div class="it"><div><b>${S.when(b.at)}</b><small>${b.clients} clients${/^before/.test(b.id)?' · saved before a restore':''}</small></div><a class="btn" href="/api/backup?id=${encodeURIComponent(b.id)}">Download</a><button class="btn" data-rs="${esc(b.id)}">Restore</button></div>`).join(''):'<p class="empty">The first one is made tonight</p>'}`}
+const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+async function reg(){await navigator.serviceWorker.register('/sw.js');return navigator.serviceWorker.ready}
+document.addEventListener('click',async e=>{
+ if(e.target.closest('#shell,#drawer,#askM'))return;const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ try{
+  if(d.sw){const on=!A()[d.sw];S.setSetting('auto.'+d.sw,on);Shell.toast(b.previousElementSibling.firstChild.textContent+(on?': on':': off'))}
+  else if(d.mode){S.setSetting('auto.mode',d.mode);$(`[data-mode="${d.mode}"]`).focus()}
+  else if(d.copy){const i=$('#'+d.copy);try{await navigator.clipboard.writeText(i.value);Shell.toast('Copied')}catch(x){i.select()}}
+  else if(b.id==='nk'){if(A().siteKey&&!confirm('The old form stops working until you paste the new code. Continue?'))return;b.blur();S.setSetting('auto.siteKey','site_'+[...crypto.getRandomValues(new Uint8Array(15))].map(x=>x.toString(36).padStart(2,'0')).join(''))}
+  else if(b.id==='jOff'){const r=S.jarvisOff();Shell.toast(r.n?r.n+' moved to your call list. Jarvis is off.':'Jarvis is off')}
+  else if(d.ph==='on'){b.disabled=true;if(await Notification.requestPermission()!=='granted'){Shell.toast('Alerts are blocked in this browser’s settings');b.disabled=false;return}const r=await reg();sub=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(P.key)});P.count=(await api('/api/push',{a:'on',sub:sub.toJSON()})).count;phone();await api('/api/push',{a:'test'})}
+  else if(d.ph==='off'){const ep=sub.endpoint;await sub.unsubscribe();sub=null;P.count=(await api('/api/push',{a:'off',endpoint:ep})).count;phone()}
+  else if(d.ph==='test'){const r=await api('/api/push',{a:'test'});Shell.toast(r.sent?'Sent. It should arrive in a few seconds.':'It didn’t go through. Turn alerts off and on again.')}
+  else if(d.wa==='edit'){form=!form;wa()}
+  else if(d.wa){if(d.wa==='disconnect'&&!confirm('Disconnect official WhatsApp? Messages go back to one tap.'))return;b.disabled=true;W=await api('/api/whatsapp',{a:d.wa});form=false;if(d.wa==='disconnect')await S.refresh();wa();render()}
+  else if(d.bk){b.disabled=true;B=(await api('/api/backup',{a:'now'})).list;bk();Shell.toast('Backup saved')}
+  else if(d.rs){if(!confirm('Put Pulse back to this backup? Anything added since then goes away. Pulse saves a copy of today first.'))return;b.disabled=true;await api('/api/backup',{a:'restore',id:d.rs});await S.refresh();B=(await api('/api/backup')).list;bk();Shell.toast('Restored')}
+ }catch(x){Shell.toast(x.message);b.disabled=false}});
+document.addEventListener('submit',async e=>{if(e.target.id!=='wf')return;e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;b.textContent='Connecting…';
+ try{W=await api('/api/whatsapp',{a:'save',phoneId:$('#w1').value,wabaId:$('#w2').value,token:$('#w3').value,appSecret:$('#w4').value});form=false;wa();render();Shell.toast('Connected. Meta now checks the wording.')}catch(x){Shell.toast(x.message);b.disabled=false;b.textContent='Save and connect'}});
+Shell.init({page:'automations',render});phone();wa();bk();
+if(!local){const no=x=>Shell.toast(x.message);api('/api/whatsapp').then(j=>{W=j;wa();render()}).catch(no);api('/api/backup').then(j=>{B=j.list;bk()}).catch(no);api('/api/push').then(async j=>{P=j;if('serviceWorker'in navigator&&'PushManager'in window){const r=await navigator.serviceWorker.getRegistration('/');sub=r?await r.pushManager.getSubscription():null}phone()}).catch(no)}
+})();
+</script>
+</body></html>

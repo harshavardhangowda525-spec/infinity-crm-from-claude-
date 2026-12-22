@@ -1,8 +1,51 @@
 {
   "cleanUrls": true,
   "trailingSlash": false,
-  "functions": { "api/**/*.js": { "maxDuration": 60 } },
+  "functions": {
+    "api/tick.js": {
+      "maxDuration": 60,
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    },
+    "api/quote.js": {
+      "maxDuration": 60,
+      "includeFiles": "api/_fonts/*.ttf"
+    },
+    "api/{jarvis/*,backup,google,lead,login,logout,op,push,state,wa-hook,whatsapp}.js": {
+      "maxDuration": 60
+    }
+  },
   "redirects": [
-    { "source": "/index", "destination": "/", "permanent": true }
+    {
+      "source": "/index",
+      "destination": "/",
+      "permanent": true
+    }
+  ],
+  "schedules": {
+    "day": {
+      "schedule": "*/15 9-20 * * *",
+      "timezone": "Asia/Kolkata",
+      "function": "api/tick"
+    },
+    "night": {
+      "schedule": "0 2 * * *",
+      "timezone": "Asia/Kolkata",
+      "function": "api/tick"
+    }
+  },
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    }
   ]
 }

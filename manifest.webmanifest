@@ -1,0 +1,1 @@
+{ "name": "Pulse", "short_name": "Pulse", "start_url": "/", "display": "standalone", "background_color": "#e9ebfb", "theme_color": "#15132e", "icons": [{ "src": "/assets/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }] }

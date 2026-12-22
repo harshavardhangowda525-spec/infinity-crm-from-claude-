@@ -1,7 +1,7 @@
 // Vercel Routing Middleware: pages are only served to a signed-in user.
 // Checks the same HMAC session cookie the API sets (see api/_lib.js).
 export const config = {
-  matcher: ['/', '/index', '/index.html', '/clients', '/clients.html', '/analytics', '/analytics.html', '/jarvis', '/jarvis.html', '/calendar', '/calendar.html', '/login', '/login.html']
+  matcher: ['/', '/index', '/index.html', '/clients', '/clients.html', '/analytics', '/analytics.html', '/jarvis', '/jarvis.html', '/calendar', '/calendar.html', '/messages', '/messages.html', '/projects', '/projects.html', '/quote', '/quote.html', '/automations', '/automations.html', '/login', '/login.html']
 };
 
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

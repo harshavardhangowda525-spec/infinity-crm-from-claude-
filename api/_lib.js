@@ -15,18 +15,34 @@ async function load() {
   await sql()`insert into crm_doc (id, version, state) values (1, 0, ${JSON.stringify(Store.blank())}::jsonb) on conflict (id) do nothing`;
   return load();
 }
-async function mutate(fn) {
+/* quiet: nothing is written when nothing changed */
+async function mutate(fn, quiet) {
   for (let i = 0; i < 6; i++) {
     const d = await load();
+    const before = quiet && JSON.stringify(d.state);
     Store._set(d.state);
     const result = fn(Store);           // synchronous: nothing else touches Store in between
     const state = JSON.stringify(Store.state);
+    if (quiet && state === before) return { version: d.version, state: d.state, result, same: true };
     const r = await sql()`update crm_doc set state = ${state}::jsonb, version = version + 1, updated_at = now()
                           where id = 1 and version = ${d.version} returning version`;
     if (r.length) return { version: r[0].version, state: JSON.parse(state), result };
     await new Promise(ok => setTimeout(ok, 40 + Math.random() * 120));
   }
   throw Object.assign(new Error('Busy, please retry'), { status: 409 });
+}
+
+/* the other rows of crm_doc: 2 Jarvis key, 3 Google, 4 WhatsApp, 5 phone alerts and daily jobs */
+const getRow = async id => { const r = await sql()`select state from crm_doc where id = ${id}`; return r.length ? r[0].state : null; };
+const patchRow = (id, p) => sql()`insert into crm_doc (id, version, state) values (${id}, 1, ${JSON.stringify(p)}::jsonb)
+  on conflict (id) do update set state = crm_doc.state || excluded.state, version = crm_doc.version + 1, updated_at = now()`;
+const putRow = (id, s) => sql()`insert into crm_doc (id, version, state) values (${id}, 1, ${JSON.stringify(s)}::jsonb)
+  on conflict (id) do update set state = excluded.state, version = crm_doc.version + 1, updated_at = now()`;
+/* true for the first caller only, so a daily job never runs twice */
+async function once(job, mark) {
+  await sql()`insert into crm_doc (id, version, state) values (5, 1, '{}'::jsonb) on conflict (id) do nothing`;
+  const r = await sql()`update crm_doc set state = state || jsonb_build_object(${job}::text, ${mark}::text) where id = 5 and coalesce(state->>${job}::text, '') <> ${mark}::text returning id`;
+  return r.length > 0;
 }
 
 const hash = s => crypto.createHash('sha256').update(String(s || '')).digest();
@@ -87,4 +103,4 @@ function handler(o, fn) {
     }
   };
 }
-module.exports = { sql, Store, load, mutate, send, body, handler, sessionCookie, same, isUser, jarvisKey, newJarvisKey };
+module.exports = { getRow, patchRow, putRow, once, sql, Store, load, mutate, send, body, handler, sessionCookie, same, isUser, jarvisKey, newJarvisKey };

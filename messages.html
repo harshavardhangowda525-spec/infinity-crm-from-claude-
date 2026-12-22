@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse — Messages</title>
+<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css">
+</head><body>
+<div class="wrap">
+<header id="shell"></header>
+<div class="ph"><div class="head"><h1>Messages</h1><p id="sub"></p></div></div>
+<div class="grid g12 top2">
+  <section class="card s7"><div class="ch"><div><h3>To send</h3><p>Pulse suggests no messages between 9 pm and 9 am</p></div></div><div id="outb"></div></section>
+  <section class="card s5"><div class="ch"><div><h3>Replies</h3><p>Anyone who replies STOP gets no more messages</p></div></div><div id="reps"></div></section>
+</div>
+<section class="card"><div class="ch"><div><h3>Sent and skipped</h3><p>The last 14 days</p></div></div><div id="hist"></div></section>
+</div>
+<script src="/assets/store.js"></script>
+<script src="/assets/shell.js"></script>
+<script>
+(function(){
+const S=Store,$=s=>document.querySelector(s),esc=S.esc;
+let W=null,open=null;   // W: official WhatsApp status
+const api=b=>fetch('/api/whatsapp',b?{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{credentials:'same-origin',cache:'no-store'}).then(r=>r.json().then(j=>{if(!r.ok)throw new Error(j.error||'Something went wrong');return j}));
+const auto=k=>S.state.settings.auto.mode==='auto'&&!!W&&W.ok.includes(k);
+const at=t=>Shell.dayName(t)+' at '+S.ampm(t);
+function render(){
+ if(document.activeElement&&document.activeElement.id==='rtx'&&document.activeElement.value)return;   // don't wipe a reply being written
+ const M=S.state.msgs,now=Date.now(),on=S.state.settings.auto.mode==='auto'&&W&&W.connected;
+ const L=M.filter(m=>['ready','sending','failed'].includes(m.state)&&(m.state!=='failed'||now-m.doneAt<7*S.DAY)).sort((a,b)=>a.at-b.at),soon=L.filter(m=>m.at<Shell.midnight(1)),later=L.filter(m=>m.at>=Shell.midnight(1));
+ $('#sub').textContent=on?'Pulse sends these at the time shown. You can stop any of them.':'Tap Send. WhatsApp opens with the message written, and you press send there.';
+ const card=m=>{const c=S.client(m.clientId),T=S.TEMPLATES[m.kind],a=auto(m.kind),x=S.msgText(m),due=m.at<=now;
+  return `<div class="mb"><header><button data-c="${c.id}">${esc(c.name)}</button><span class="tag ${m.state==='failed'?'r':''}">${m.state==='failed'?'Not sent':T.n}</span><span class="sp"></span><span class="mut">${m.state==='sending'?'Sending…':m.state==='failed'?'':a&&!T.ask?(due?'Goes out soon':'Sends '+at(m.at)):due?'Ready now':'Best sent '+at(m.at)}</span></header><div class="msg">${esc(x)}</div>${m.err?`<p class="hint">${esc(m.err)}</p>`:''}${m.state==='sending'?'':`<div class="row">${a?`<button class="btn ${T.ask?'pri':''}" data-now="${m.id}">Send now</button>`:`<a class="btn ${due?'pri':''}" href="${esc(Shell.waLink(c,x))}" target="_blank" rel="noopener" data-sent="${m.id}">Send on WhatsApp</a>`}<button class="btn" data-stop="${m.id}">${a&&!T.ask?'Don’t send':'Skip'}</button></div>`}</div>`};
+ $('#outb').innerHTML=soon.map(card).join('')+(later.length?`<h3 class="agd" style="padding-top:14px">Later</h3>${later.slice(0,30).map(card).join('')}`:'')||'<p class="empty">Nothing to send. Meeting reminders, missed calls and quotes show up here.</p>';
+ const R=S.state.replies.slice().sort((a,b)=>(a.done||0)-(b.done||0)||b.at-a.at).slice(0,30);
+ $('#reps').innerHTML=R.map(r=>`<div class="mb"><header>${r.clientId?`<button data-c="${r.clientId}">${esc(r.name)}</button>`:`<b>${esc(r.name||'')} +${esc(r.from)}</b>`}<span class="sp"></span><span class="mut">${S.when(r.at)}</span></header><div class="rep">${esc(r.text)}</div>${r.done?'':open===r.id?`<form class="row" data-rf="${r.id}"><input class="in" id="rtx" aria-label="Your reply" maxlength="1000" style="flex:1;min-width:180px"><button class="btn pri">Send</button></form>`:`<div class="row"><button class="btn pri" data-re="${r.id}">Reply</button>${r.clientId?`<button class="btn" data-call="${r.id}">I’ll call</button><a class="btn" href="/quote?client=${r.clientId}">Send a quote</a>`:`<button class="btn" data-add="${r.id}">Add as client</button>`}<button class="btn" data-ok="${r.id}">Done</button></div>`}</div>`).join('')||`<p>${on?'No replies yet.':'With one-tap sending, replies come to your own WhatsApp. Pulse can’t see them, so save the result on the client yourself.'}</p>`;
+ const H=M.filter(m=>['sent','stopped'].includes(m.state)&&now-m.doneAt<14*S.DAY).sort((a,b)=>b.doneAt-a.doneAt).slice(0,40);
+ $('#hist').innerHTML=H.map(m=>`<div class="it"><div><b>${esc(S.client(m.clientId).name)}</b><small>${S.TEMPLATES[m.kind].n} · ${S.when(m.doneAt)}${m.by==='auto'?' · by Pulse':''}</small></div><span class="tag ${m.state==='sent'?'g':'y'}">${m.state==='sent'?'Sent':'Skipped'}</span>${m.by==='auto'?'':`<button class="btn" data-back="${m.id}">Put back</button>`}</div>`).join('')||'<p class="empty">Nothing yet</p>';
+}
+document.addEventListener('click',async e=>{
+ if(e.target.closest('#shell,#drawer,#askM'))return;const g=k=>{const b=e.target.closest(`[data-${k}]`);return b&&b.dataset[k]};let v;
+ if(v=g('c'))Shell.openClient(v);
+ else if(v=g('sent'))Shell.sentByMe(v);
+ else if(v=g('stop')){S.msgStop(v);const m=S.state.msgs.find(m=>m.id===v);Shell.toast('This message won’t go out',m&&m.kind!=='follow'?()=>S.msgBack(v):null)}
+ else if(v=g('back'))S.msgBack(v);
+ else if(v=g('now')){const b=e.target.closest('button');b.disabled=true;b.textContent='Sending…';try{await api({a:'send',id:v});Shell.toast('Sent')}catch(x){Shell.toast(x.message)}S.refresh()}
+ else if(v=g('re')){open=v;render();$('#rtx').focus()}
+ else if(v=g('ok'))S.replyRead(v);
+ else if(v=g('call')){const r=S.state.replies.find(r=>r.id===v),c=S.client(r.clientId);if(S.closed(c.status))Shell.toast(`${c.name} is ${S.name(c.status)}. Change the status first.`);else{S.addFollowup({clientId:c.id,due:Date.now(),channel:'Call',owner:'me',note:'They replied: '+r.text.slice(0,200)});S.replyRead(v);Shell.toast('On your call list for today')}}
+ else if(v=g('add')){const r=S.state.replies.find(r=>r.id===v);Shell.openAdd({name:r.name,phone:'+'+r.from});S.replyRead(v)}
+});
+document.addEventListener('submit',async e=>{const f=e.target.closest('[data-rf]');if(!f)return;e.preventDefault();const i=$('#rtx'),b=f.querySelector('button');if(!i.value.trim())return;b.disabled=true;try{await api({a:'reply',id:f.dataset.rf,text:i.value});i.value='';i.blur();open=null;Shell.toast('Reply sent');S.refresh()}catch(x){Shell.toast(x.message);b.disabled=false}});
+Shell.init({page:'messages',render,tick:render});
+if(!/[?&]local\b/.test(location.search))api().then(j=>{W=j;render()}).catch(()=>{});
+})();
+</script>
+</body></html>

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse — Quick quote</title>
+<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css">
+</head><body>
+<div class="wrap">
+<header id="shell"></header>
+<div class="ph"><div class="head"><h1>Quick quote</h1><p id="sub">Pick, check, send</p></div></div>
+<div class="grid g12 top2"><section class="card s5"><form id="qf"><div class="f">
+  <div class="fl full"><label for="qc">Client</label><input class="in" id="qc" list="qcl" placeholder="Type a name or phone" autocomplete="off" required><datalist id="qcl"></datalist></div>
+  <div class="fl full"><label for="qs">Service</label><select class="in" id="qs"></select></div>
+  <div class="fl"><label for="qp">Price (₹)</label><input class="in" id="qp" type="number" min="1" required></div>
+  <div class="fl"><label for="qa">Advance (%)</label><input class="in" id="qa" type="number" min="0" max="100" value="50" required></div>
+  <div class="fl full"><label for="qd">Delivery (days)</label><input class="in" id="qd" type="number" min="1" max="365" value="15" required></div>
+  <div class="fl full"><label for="qi">What is included, one per line</label><textarea class="in" id="qi" style="min-height:110px"></textarea></div></div>
+  <div class="row" style="margin-top:16px"><button class="btn pri" value="send">Send on WhatsApp</button><button class="btn soft" value="pdf">Open the PDF</button></div>
+  <p class="hint" style="margin-top:10px">Prices here are only a start. Pulse remembers the last price you used for each service.</p></form></section>
+<section class="s7"><div class="paper" id="paper"></div></section></div>
+</div>
+<script src="/assets/store.js"></script>
+<script src="/assets/shell.js"></script>
+<script>
+(function(){
+const S=Store,$=s=>document.querySelector(s),esc=S.esc;
+let cid=null,dirty=false,Q=null;
+const key='pulse.prices';let last={};try{last=JSON.parse(localStorage.getItem(key))||{}}catch(e){}
+const tok=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18)))).replace(/\+/g,'-').replace(/\//g,'_');
+$('#qs').innerHTML=S.LISTS.services.map(s=>`<option>${s}</option>`).join('');
+const label=c=>c.name+(c.phone?' · '+c.phone:'');
+function fill(){const s=$('#qs').value,p=last[s]||S.PLANS[s]||[0,[]];$('#qp').value=p[0]||'';$('#qi').value=p[1].join('\n')}
+function pick(){const v=$('#qc').value.trim(),c=S.clients().find(c=>label(c)===v)||S.clients().filter(c=>c.name.toLowerCase()===v.toLowerCase())[0];cid=c?c.id:null;return c}
+function draw(){const c=cid&&S.client(cid),p=+$('#qp').value||0,a=Math.min(100,Math.max(0,+$('#qa').value||0)),adv=Math.round(p*a/100),d=+$('#qd').value||0,R=S.inrFull;
+ $('#paper').innerHTML=`<p class="mut">Infinity Web &amp; Apps</p><h2>Quote for ${esc(c?c.name:'…')}</h2><b>${esc($('#qs').value)}</b><ul>${$('#qi').value.split('\n').filter(x=>x.trim()).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>${a?`<div class="l"><span>Advance (${a}%)</span><b>${R(adv)}</b></div>`:''}<div class="l"><span>On delivery, in about ${d} ${d===1?'day':'days'}</span><b>${R(p-adv)}</b></div><div class="l t"><span>Total</span><span>${R(p)}</span></div><p class="mut" style="margin-top:14px">Valid for 15 days</p>`}
+function names(){$('#qcl').innerHTML=S.clients().filter(c=>c.status!=='rejected').sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,1500).map(c=>`<option value="${esc(label(c))}">`).join('')}
+$('#qf').addEventListener('input',e=>{if(e.target.id==='qs')fill();if(e.target.id==='qc')pick();dirty=true;draw()});
+$('#qf').onsubmit=async e=>{e.preventDefault();const c=pick();if(!c){Shell.toast('Pick a client from the list');$('#qc').focus();return}
+ const send=(e.submitter||{}).value!=='pdf',items=$('#qi').value.split('\n').map(x=>x.trim()).filter(Boolean),s=$('#qs').value;
+ if(send&&!S.canMsg(c)){Shell.toast(c.noMsg?'This client asked for no messages':'No phone number saved for this client');return}
+ const win=send?null:window.open('','_blank');
+ if(!Q||dirty||Q.clientId!==c.id){Q={id:Q&&Q.clientId===c.id?Q.id:'q_'+Shell.token(),clientId:c.id,token:Q&&Q.clientId===c.id?Q.token:tok(),service:s,items,price:+$('#qp').value,advance:+$('#qa').value,days:+$('#qd').value};S.saveQuote(Q);dirty=false}
+ last[s]=[Q.price,items];try{localStorage.setItem(key,JSON.stringify(last))}catch(x){}
+ if(send)S.queueMsg('quote',c.id,{id:Q.id});
+ await S.saved();   // the link must work before anyone opens it
+ if(send)location.href='/messages';else{const u='/api/quote?t='+Q.token;if(win)win.location=u;else location.href=u}};
+let started=false;
+function render(){names();const id=new URLSearchParams(location.search).get('client'),c=!started&&id&&S.client(id);if(c){started=true;cid=c.id;$('#qc').value=label(c);if(S.LISTS.services.includes(c.service)){$('#qs').value=c.service;fill()}}$('#sub').textContent=S.state.settings.auto.quotes?'Pick, check, send. A call is planned 2 days later.':'Pick, check, send';draw()}
+fill();Shell.init({page:'projects',render});
+})();
+</script>
+</body></html>

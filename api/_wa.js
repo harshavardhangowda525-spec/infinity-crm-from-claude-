@@ -1,0 +1,50 @@
+/* Official WhatsApp (Meta Cloud API). Row 4 holds { phoneId, wabaId, token and appSecret (encrypted), verify, number, name, tpl: { name: status }, error }. */
+const { mutate, getRow, patchRow, Store } = require('./_lib');
+const { open } = require('./_google');
+const GRAPH = 'https://graph.facebook.com/v26.0/';
+const LANG = 'en';
+
+async function graph(token, path, payload) {
+  const r = await fetch(GRAPH + path, { method: payload ? 'POST' : 'GET', headers: Object.assign({ Authorization: 'Bearer ' + token }, payload ? { 'Content-Type': 'application/json' } : {}), body: payload ? JSON.stringify(payload) : undefined, signal: AbortSignal.timeout(15e3) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) { const e = j.error || {}; throw Object.assign(new Error((e.error_user_msg || (e.error_data && e.error_data.details) || e.message || 'WhatsApp error ' + r.status).slice(0, 300)), { code: e.code, meta: true }); }
+  return j;
+}
+/* asks Meta to approve the wording, once per message type, and reads where each one stands */
+async function templates(w, create) {
+  const token = open(w.token), read = async () => { const m = {}; ((await graph(token, w.wabaId + '/message_templates?fields=name,status,language&limit=200')).data || []).forEach(t => { if (t.language === LANG) m[t.name] = t.status; }); return m; };
+  let have = await read(), error = null;
+  if (create) {
+    for (const t of Object.values(Store.TEMPLATES)) if (!have[t.tpl]) {
+      try { await graph(token, w.wabaId + '/message_templates', { name: t.tpl, language: LANG, category: t.cat, components: [{ type: 'BODY', text: t.x, example: { body_text: [t.eg] } }] }); }
+      catch (e) { console.error('template', t.tpl, e.message); error = e.message; }
+    }
+    have = await read();
+  }
+  const tpl = {}; Object.values(Store.TEMPLATES).forEach(t => { tpl[t.tpl] = have[t.tpl] || 'MISSING'; });
+  await patchRow(4, { tpl, tplError: error }); return tpl;
+}
+const approved = w => w && w.token && w.tpl ? Object.keys(Store.TEMPLATES).filter(k => w.tpl[Store.TEMPLATES[k].tpl] === 'APPROVED') : [];
+const WHY = { 131026: 'This number is not on WhatsApp', 131047: 'More than 24 hours since their last message', 131049: 'WhatsApp held this one back to protect the client from too many messages', 131050: 'This client blocked promotional messages', 132001: 'Meta has not approved this wording yet', 131042: 'Add a payment method in Meta', 131056: 'Too many messages to this number' };
+
+/* Sends what is due. Each message is claimed in the database first, so it can never go out twice. id: just that one. */
+async function flush(id) {
+  const w = await getRow(4), kinds = approved(w);
+  if (!kinds.length) return null;
+  const c = await mutate(S => (S.state.settings.auto.mode === 'auto' ? S.srv.claim(id, kinds) : []), true);
+  if (!c.result.length) return null;
+  const token = open(w.token), out = [];
+  for (const m of c.result) {
+    try {
+      const j = await graph(token, w.phoneId + '/messages', { messaging_product: 'whatsapp', to: m.to, type: 'template', template: { name: Store.TEMPLATES[m.kind].tpl, language: { code: LANG }, components: [{ type: 'body', parameters: m.vars.map(text => ({ type: 'text', text: String(text).slice(0, 900) })) }] } });
+      out.push({ id: m.id, ok: true, wa: j.messages[0].id });
+    } catch (e) {
+      console.error('whatsapp send:', e.code || '', e.message);
+      out.push({ id: m.id, ok: false, err: e.meta ? WHY[e.code] || e.message : 'Pulse could not confirm this one. Check before you send it again.' });
+      if (e.code === 190) { await patchRow(4, { error: 'token' }); c.result.slice(out.length).forEach(x => out.push({ id: x.id, ok: false, err: 'WhatsApp access has ended. Connect again.' })); break; }
+    }
+  }
+  const d = await mutate(S => S.srv.settle(out));
+  return Object.assign(d, { sent: out });
+}
+module.exports = { graph, templates, approved, flush, WHY };

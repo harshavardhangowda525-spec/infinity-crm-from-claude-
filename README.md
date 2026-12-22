@@ -38,6 +38,20 @@ https://pulse-crm-alpha.vercel.app. Sign in with `APP_PASSWORD`.
   Change any of them in Vercel, then redeploy. Changing `SESSION_SECRET` also means connecting Google Calendar again.
 - **Google Calendar:** connected on the Calendar page. The client secret and Google's token are stored encrypted in `crm_doc` row 3. Follow-ups and meetings go from Pulse to Google (`api/_google.js`), never the other way.
 
+## Automations
+
+Switches are on the Automations page (`settings.auto`). They run on Vercel, so no laptop and no Jarvis is needed.
+
+- `api/tick.js` runs every 15 minutes from 9:00 to 21:00 and at 2:00 (India time), set in `vercel.json` under `schedules`. Only Vercel can call it. Schedules run only on the production deployment.
+- **Messages:** `sweep()` in `assets/store.js` keeps the list of waiting WhatsApp messages. With one tap, the owner sends them from their own WhatsApp. With official WhatsApp (`api/_wa.js`), Pulse sends them. The missed-call message is never sent without a tap.
+- **Webhook:** Meta sends replies to `api/wa-hook.js`. Every call is checked against the app secret.
+- **Website form:** posts to `/api/lead?k=<site key>`, at most 30 an hour.
+- **Quotes:** `/api/quote?t=<token>` is public to anyone who has the link.
+- **Alerts:** Web Push (`api/_push.js`, `sw.js`).
+- **Backups:** table `crm_backup`, last 30.
+
+`crm_doc` rows: 1 CRM data, 2 Jarvis key, 3 Google, 4 WhatsApp, 5 alerts and daily job marks. Secrets in them are encrypted with a key made from `SESSION_SECRET`; changing it means connecting Google and WhatsApp again and turning alerts on again.
+
 ## Run locally
 
 Adding `?local` to the address runs in offline mode: data stays in this browser only and starts empty.
