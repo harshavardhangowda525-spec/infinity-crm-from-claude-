@@ -3,6 +3,7 @@
   "private": true,
   "description": "Pulse CRM: static pages + Vercel functions on Neon Postgres",
   "dependencies": {
-    "@neondatabase/serverless": "^1.0.0"
+    "@neondatabase/serverless": "^1.0.0",
+    "@vercel/functions": "^4.0.7"
   }
 }

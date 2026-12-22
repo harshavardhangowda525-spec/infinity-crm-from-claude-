@@ -3,7 +3,7 @@
   'use strict';
   const S = window.Store, esc = S.esc;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const PAGES = [['dashboard', 'Today', '/'], ['clients', 'Clients', '/clients'], ['analytics', 'Analytics', '/analytics'], ['jarvis', 'Jarvis', '/jarvis']];
+  const PAGES = [['dashboard', 'Today', '/'], ['clients', 'Clients', '/clients'], ['analytics', 'Analytics', '/analytics'], ['calendar', 'Calendar', '/calendar'], ['jarvis', 'Jarvis', '/jarvis']];
   const stPill = k => { const s = S.STATUSES.find(x => x.k === k) || S.STATUSES[0]; return `<span class="st ${s.ki}" style="--d:${s.dot}">${s.n}</span>`; };
   const who = o => `<span class="who ${o}">${o === 'jarvis' ? 'JARVIS' : 'YOU'}</span>`;
   const dot = k => (S.STATUSES.find(x => x.k === k) || {}).dot;
@@ -18,6 +18,21 @@
   /* a follow-up is a day, not a time: 10:00, or an hour from now when that has passed today */
   function dueOn(day) { const d = new Date(day); d.setHours(10, 0, 0, 0); const late = new Date(day).setHours(23, 0, 0, 0); return d.getTime() > Date.now() || day < midnight() ? d.getTime() : Math.max(d.getTime(), Math.min(Date.now() + S.HOUR, late)); }
   function dayName(t) { const d = new Date(t).setHours(0, 0, 0, 0); return d === midnight() ? 'Today' : d === midnight(1) ? 'Tomorrow' : d < midnight() ? 'Overdue' : S.date(t); }
+  /* date and time together, for a meeting or a call at a fixed time */
+  const at = (day, t) => new Date(day + 'T' + t).getTime();
+  function askMeeting(c, cb) {
+    let m = $('#askM'); if (m) m.remove();
+    const f0 = S.followups({ clientId: c.id, done: false }).find(f => f.channel === 'Meeting');
+    document.body.insertAdjacentHTML('beforeend', `<div class="askw" id="askM"><form class="modal" role="dialog" aria-modal="true" aria-label="Book a meeting"><h2>${f0 ? 'Change the meeting' : 'Book a meeting'}</h2><p class="hint">${esc(c.name)}</p>
+      <div class="f mt"><div class="fl"><label for="mD">Date</label><input class="in" type="date" id="mD" required min="${isoDay(Date.now())}" value="${isoDay(f0 && f0.due > Date.now() ? f0.due : Date.now() + S.DAY)}"></div><div class="fl"><label for="mT">Time</label><input class="in" type="time" id="mT" required value="${f0 ? S.time(f0.due) : '11:00'}"></div></div>
+      <label class="lbl" for="mN" style="margin-top:12px">Place, video link or notes (optional)</label><input class="in" id="mN" maxlength="300" value="${esc(f0 ? f0.note : '')}">
+      <div class="btns"><button class="btn pri">${f0 ? 'Save' : 'Book meeting'}</button><button type="button" class="btn" id="askNo">Cancel</button></div></form></div>`);
+    m = $('#askM'); const back = document.activeElement, shut = () => { m.remove(); removeEventListener('keydown', key, true); if (back && back.isConnected) back.focus(); };
+    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
+    addEventListener('keydown', key, true); $('#mD', m).focus();
+    m.onclick = e => { if (e.target === m || e.target.id === 'askNo') shut(); };
+    $('form', m).onsubmit = e => { e.preventDefault(); const due = at($('#mD', m).value, $('#mT', m).value); if (!(due > Date.now())) { toast('That time has already passed'); $('#mT', m).focus(); return; } const o = { due, channel: 'Meeting', owner: 'me', note: $('#mN', m).value.trim() }; shut(); cb(o); };
+  }
   function ask(c, cb, how) {
     let m = $('#askM'); if (m) m.remove();
     const wa = !!S.dial(c.phone), f0 = S.nextFollowup(c.id), j = S.state.settings.jarvis.linked;
@@ -26,31 +41,33 @@
       <span class="lbl" style="margin-top:16px">Who does it?</span><div class="chips" id="askW" style="margin:0"><button data-how="me">I’ll call</button><button data-how="WhatsApp" ${wa && j ? '' : 'disabled'}>Jarvis: WhatsApp</button><button data-how="Email" ${c.email && j ? '' : 'disabled'}>Jarvis: email</button></div>
       <p class="hint" style="margin-top:8px">${!j ? 'Jarvis is unlinked. Turn it on in the Jarvis page.' : c.email ? 'Jarvis only sends messages. It never calls.' : 'Jarvis only sends messages. It never calls. No email saved for this client.'}</p>
       <label class="lbl" for="askN" id="askL" style="margin-top:12px"></label><input class="in" id="askN" maxlength="300" value="${esc(f0 ? f0.note : '')}">
+      <label class="lbl" for="askT" style="margin-top:12px">Time (optional)</label><input class="in" type="time" id="askT">
       <span class="lbl" style="margin-top:14px">When?</span><div class="chips" style="margin:0 0 14px">${[['Today', 0], ['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7]].map(o => `<button data-due="${o[1]}">${o[0]}</button>`).join('')}<button data-due="none">No date</button></div>
       <label class="lbl" for="askD">Or pick a date</label><input class="in" type="date" id="askD" min="${isoDay(Date.now())}"><div class="btns"><button class="btn pri" id="askOk">Save date</button><button class="btn" id="askNo">Cancel</button></div></div></div>`);
     m = $('#askM'); const back = document.activeElement, shut = () => { m.remove(); removeEventListener('keydown', key, true); if (back && back.isConnected) back.focus(); };
     const key = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
     const paint = () => { $$('[data-how]', m).forEach(b => b.classList.toggle('on', b.dataset.how === how)); $('#askL', m).textContent = how === 'me' ? 'What to talk about (optional)' : 'What should Jarvis say? (empty = a simple check-in)'; $('[data-due="none"]', m).hidden = how !== 'me'; };
+    const on = day => $('#askT', m).value ? at(isoDay(day), $('#askT', m).value) : dueOn(day);
     const done = due => { const o = { due, owner: how === 'me' ? 'me' : 'jarvis', channel: how === 'me' ? 'Call' : how, note: $('#askN', m).value.trim() }; shut(); cb(o); };
     addEventListener('keydown', key, true); paint(); $('[data-due="1"]', m).focus();
     m.onclick = e => {
       const w = e.target.closest('[data-how]'); if (w) { how = w.dataset.how; paint(); return; }
       const b = e.target.closest('[data-due]');
-      if (b) done(b.dataset.due === 'none' ? null : dueOn(midnight(+b.dataset.due)));
-      else if (e.target.id === 'askOk') { const v = $('#askD', m).value; if (v) done(dueOn(new Date(v + 'T00:00').getTime())); else $('#askD', m).focus(); }
+      if (b) done(b.dataset.due === 'none' ? null : on(midnight(+b.dataset.due)));
+      else if (e.target.id === 'askOk') { const v = $('#askD', m).value; if (v) done(on(new Date(v + 'T00:00').getTime())); else $('#askD', m).focus(); }
       else if (e.target === m || e.target.id === 'askNo') shut();
     };
   }
   function takeOver(id) { const f = S.state.followups.find(x => x.id === id), c = f && S.client(f.clientId); if (!c) return; S.reassign(id, 'me'); toast(`${c.name} is yours to call. Jarvis won’t message them.`); }
   /* call: true when this is the result of a call from the Today page */
   function setStatus(id, to, call, how) {
-    const c = S.client(id); if (!c || (!call && c.status === to && to !== 'followup')) return;
+    const c = S.client(id); if (!c || (!call && c.status === to && !S.dated(to))) return;
     const nm = c.name, go = p => {
       const o = Object.assign({ day: midnight(), token: token() }, p || {}), due = o.due;
       if (call) S.logCall(id, to, o); else S.setStatus(id, to, 'me', o);
-      toast(`${nm}: ` + (to === 'noanswer' ? 'no answer. Moved to the end of the list.' : S.name(to) + (to === 'rejected' ? '. No more follow-ups.' : due ? ', ' + dayName(due).toLowerCase() + (o.owner === 'jarvis' ? `. Jarvis will ${o.channel === 'Email' ? 'email' : 'WhatsApp'} them.` : '') : '')), () => S.undoLast(o.token));
+      toast(`${nm}: ` + (to === 'noanswer' ? 'no answer. Moved to the end of the list.' : S.name(to) + (to === 'rejected' ? '. No more follow-ups.' : due && to === 'meeting' ? ', ' + S.when(due) : due ? ', ' + dayName(due).toLowerCase() + (o.owner === 'jarvis' ? `. Jarvis will ${o.channel === 'Email' ? 'email' : 'WhatsApp'} them.` : '') : '')), () => S.undoLast(o.token));
     };
-    if (to === 'followup') ask(c, go, how); else go();
+    if (to === 'followup') ask(c, go, how); else if (to === 'meeting') askMeeting(c, go); else go();
   }
 
   /* ---------- today's calls: remove a wrong one, or reset the count ---------- */
@@ -149,8 +166,9 @@
         </div></section>
       <section class="card"><span class="lbl">Status</span><div class="chips st-pick" id="a-st" role="radiogroup" aria-label="Status">${S.STATUSES.map(s => `<button type="button" role="radio" aria-checked="${s.k === st}" class="${s.k === st ? 'on' : ''}" style="--d:${s.dot}" data-v="${s.k}">${s.n}</button>`).join('')}</div>
         <div class="f" id="a-fu" style="margin-top:16px" hidden>
-          <div class="fl"><label for="a-d">Follow-up date (optional)</label><input class="in" id="a-d" type="date" min="${isoDay(Date.now())}"></div>
-          <div class="fl"><label for="a-note">What to talk about</label><input class="in" id="a-note"></div></div>
+          <div class="fl"><label for="a-d" id="a-dl"></label><input class="in" id="a-d" type="date" min="${isoDay(Date.now())}"></div>
+          <div class="fl"><label for="a-t">Time</label><input class="in" id="a-t" type="time"></div>
+          <div class="fl full"><label for="a-note">Notes for it</label><input class="in" id="a-note"></div></div>
         <label class="ck" for="a-called"><input type="checkbox" id="a-called">I called them today (adds 1 to your call count)</label></section>
       <details class="card more"><summary>More details</summary><div class="f">
           <div class="fl"><label for="a-contact">Contact person</label><input class="in" id="a-contact" name="contact"></div>
@@ -161,14 +179,14 @@
         </div></details>
       <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri" type="submit">Save client</button></div>
       </form>`, 'add');
-    const sync = () => { const v = $('#a-st .on', d).dataset.v; $('#a-fu', d).hidden = v !== 'followup'; $('#a-called', d).checked = S.spoke(v); };
+    const sync = () => { const v = $('#a-st .on', d).dataset.v; $('#a-fu', d).hidden = !S.dated(v); $('#a-dl', d).textContent = v === 'meeting' ? 'Meeting date' : 'Follow-up date (optional)'; $('#a-d', d).required = $('#a-t', d).required = v === 'meeting'; $('#a-called', d).checked = S.spoke(v); };
     chips($('#a-st', d)); $('#a-st', d).addEventListener('click', sync); sync();
     $('#addF', d).onsubmit = e => {
       e.preventDefault();
       const v = Object.fromEntries(new FormData(e.target)); if (!v.name.trim()) return;
       v.status = $('#a-st .on', d).dataset.v; v.called = $('#a-called', d).checked;
-      const day = v.status === 'followup' && $('#a-d', d).value;
-      const c = S.addClient(v, day ? { due: dueOn(new Date(day + 'T00:00').getTime()), channel: 'Call', owner: 'me', note: $('#a-note', d).value } : null);
+      const day = S.dated(v.status) && $('#a-d', d).value, tm = $('#a-t', d).value;
+      const c = S.addClient(v, day ? { due: tm ? at(day, tm) : dueOn(new Date(day + 'T00:00').getTime()), channel: v.status === 'meeting' ? 'Meeting' : 'Call', owner: 'me', note: $('#a-note', d).value } : null);
       closeDrawer(); toast(`${c.name} added as ${S.name(c.status)}` + (v.called ? `. Calls today: ${S.callsToday().length}` : ''));
     };
   }
@@ -197,9 +215,9 @@
         <div class="stepper" role="group" aria-label="Status">${S.STATUSES.map(s => `<button data-st="${s.k}" aria-pressed="${s.k === c.status}" class="${s.k === c.status ? 'on' : ''}" style="--d:${s.dot}">${s.n}</button>`).join('')}</div></section>
       ${c.status === 'rejected' ? `<section class="card"><div class="ch"><div><h3>Why did they say no?</h3><p>Optional, for your own notes</p></div></div>
         <div class="chips" id="lostR">${LOST.map(r => `<button type="button" class="${c.lostReason === r ? 'on' : ''}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></section>` : ''}
-      <section class="card"><div class="ch"><div><h3>Follow-ups</h3><p>${shut ? `${S.name(c.status)}, so no follow-up needed` : (pend.length ? pend.length + ' planned' : 'Nothing planned') + '. Planning one moves the client to Follow up.'}</p></div></div>
+      <section class="card"><div class="ch"><div><h3>Follow-ups</h3><p>${shut ? `${S.name(c.status)}, so no follow-up needed` : (pend.length ? pend.length + ' planned' : 'Nothing planned') + '. Planning one moves the client to Follow up, or to Meeting booked.'}</p></div></div>
         ${pend.map(f => `<div class="fu" data-f="${f.id}"><div class="tx"><b class="${f.due < Date.now() ? 'neg' : ''}">${f.channel} · ${S.when(f.due)}</b> ${who(f.owner)}<small>${esc(f.note || '—')}</small></div>
-          <div style="display:flex;gap:6px"><button class="mini" data-swap="${f.id}" title="Reassign">${f.owner === 'jarvis' ? 'Take over' : 'Give to Jarvis'}</button><button class="mini lime" data-done="${f.id}">Done</button></div>
+          <div style="display:flex;gap:6px">${f.channel === 'Meeting' ? '<button class="mini" data-remeet>Change</button>' : `<button class="mini" data-swap="${f.id}" title="Reassign">${f.owner === 'jarvis' ? 'Take over' : 'Give to Jarvis'}</button>`}<button class="mini lime" data-done="${f.id}">Done</button></div>
           <div class="close"><input class="in" placeholder="How did it go? (optional)" aria-label="Outcome"><button class="mini lime" data-save="${f.id}">Save</button></div></div>`).join('')}
         ${done.map(f => `<div class="fu" style="opacity:.55"><div class="tx"><b>✓ ${f.channel} · ${S.when(f.doneAt || f.due)}</b> ${who(f.doneBy || f.owner)}<small>${esc(f.outcome || f.note || '')}</small></div></div>`).join('')}
         ${shut ? '' : `<form id="fuF" class="f" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)">
@@ -230,6 +248,7 @@
       $('#u-ch', d).onchange = e => { if (!S.texts(e.target.value)) $('#u-own [data-v=me]', d).click(); };
     }
     $$('.stepper button', d).forEach(b => b.onclick = () => setStatus(c.id, b.dataset.st));
+    $$('[data-remeet]', d).forEach(b => b.onclick = () => setStatus(c.id, 'meeting'));
     $$('[data-swap]', d).forEach(b => b.onclick = () => { const f = S.state.followups.find(x => x.id === b.dataset.swap); if (f.owner === 'jarvis') takeOver(f.id); else setStatus(c.id, 'followup', false, 'jarvis'); });
     $$('[data-done]', d).forEach(b => b.onclick = () => { const r = b.closest('.fu'); r.classList.add('closing'); r.querySelector('.close input').focus(); });
     $$('[data-save]', d).forEach(b => b.onclick = () => { S.completeFollowup(b.dataset.save, b.closest('.fu').querySelector('.close input').value.trim(), 'me', { day: midnight() }); toast('Follow-up done'); });

@@ -38,11 +38,12 @@
 
   /* status words from other CRMs → Pulse statuses */
   const STATUS_WORDS = [
+    ['meeting', ['meeting booked', 'meeting scheduled', 'meeting fixed', 'meeting', 'appointment', 'demo booked', 'demo scheduled']],
     ['notcontacted', ['not contacted', 'no response', 'no answer', 'not answered', 'not reachable', 'untouched', 'attempted', 'to call']],
     ['rejected', ['rejected', 'lost', 'closed lost', 'closedlost', 'dead', 'junk', 'not interested', 'cancelled', 'canceled', 'dropped', 'disqualified', 'unqualified', 'spam', 'invalid', 'archived']],
     ['accepted', ['accepted', 'won', 'win', 'closed won', 'closedwon', 'converted', 'customer', 'client', 'signed', 'paid', 'done', 'completed', 'active', 'live', 'delivered', 'success', 'booked', 'confirmed', 'onboarded']],
     ['followup', ['follow up', 'followup', 'follow-up', 'call back', 'callback', 'negotiation', 'negotiating', 'negotiate', 'decision', 'decision making', 'commit', 'verbal', 'hot', 'final', 'closing', 'in discussion', 'discussion', 'quoted', 'quote', 'quotation', 'quotation sent', 'proposal', 'proposal sent', 'estimate', 'estimate sent', 'pricing sent', 'demo done', 'interested', 'warm']],
-    ['contacted', ['contacted', 'contact', 'in progress', 'working', 'called', 'qualified', 'meeting', 'demo', 'nurturing', 'open']],
+    ['contacted', ['contacted', 'contact', 'in progress', 'working', 'called', 'qualified', 'meeting done', 'demo', 'nurturing', 'open']],
     ['new', ['new', 'lead', 'fresh', 'enquiry', 'inquiry', 'cold', 'prospect', 'raw', '']]];
   function guessStatus(v) {
     const n = norm(v);
@@ -111,7 +112,7 @@
   function drawer(html) { Shell.openRaw(html); return $('#drawer'); }
   const CLAUDE = `Give me these leads as a CSV file I can import into my CRM. Use exactly this header row:
 Business,Contact,Phone,Email,Category,Service,Value,Source,Status,Next follow-up,Next follow-up note,Notes
-Rules: one lead per row. Phone with country code. Dates as YYYY-MM-DD. Value as a plain number in rupees. Status is one of: New, Not contacted, Contacted, Accepted, Rejected, Follow up (use New if unknown). Leave a cell empty if you don't know it. Never guess phone numbers or emails. Put quotes around any cell that contains a comma.`;
+Rules: one lead per row. Phone with country code. Dates as YYYY-MM-DD. Value as a plain number in rupees. Status is one of: New, Not contacted, Contacted, Accepted, Rejected, Follow up, Meeting booked (use New if unknown). Leave a cell empty if you don't know it. Never guess phone numbers or emails. Put quotes around any cell that contains a comma.`;
   async function read(file) {
     if (file.size > 8e6) { Shell.toast('That file is over 8 MB. Split it into smaller files.'); return; }
     try { use(file.name, await LeadFile.read(file)); } catch (e) { console.error(e); Shell.toast(e.message || 'Could not read that file'); }

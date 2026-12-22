@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse — Calendar</title>
+<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css">
+</head><body>
+<div class="wrap">
+<header id="shell"></header>
+<div class="ph"><div class="head"><h1>Calendar</h1><p>Meetings and follow-ups for the next 30 days</p></div></div>
+<div class="grid g12 top2">
+  <section class="card s7" id="agenda"></section>
+  <section class="card s5" id="gc" aria-live="polite"><h3>Google Calendar</h3><p class="hint">Checking…</p></section>
+</div>
+</div>
+<script src="/assets/store.js"></script>
+<script src="/assets/shell.js"></script>
+<script>
+(function(){
+const S=Store,$=s=>document.querySelector(s),esc=S.esc;
+function render(){
+ const from=Shell.midnight(),to=Shell.midnight(31),days={};
+ S.followups({done:false}).filter(f=>f.due>=from&&f.due<to&&!S.closed(S.client(f.clientId).status)).forEach(f=>{const d=new Date(f.due).setHours(0,0,0,0);(days[d]=days[d]||[]).push(f)});
+ const K=Object.keys(days).map(Number).sort((a,b)=>a-b);
+ $('#agenda').innerHTML=K.map(d=>`<h3 class="agd">${Shell.dayName(d)}${d<Shell.midnight(2)?', '+S.date(d):''}</h3><ul class="tl fl2">${days[d].sort((a,b)=>(b.channel==='Meeting')-(a.channel==='Meeting')||a.due-b.due).map(f=>{const c=S.client(f.clientId),m=f.channel==='Meeting';return `<li><span class="tm">${S.time(f.due)}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${m?'Meeting':f.owner==='jarvis'?'Jarvis: '+esc(f.channel):esc(f.channel)}${f.note?' · '+esc(f.note):''}</small></span>${m?Shell.stPill('meeting'):''}</li>`}).join('')}</ul>`).join('')||'<p class="empty">Nothing planned for the next 30 days</p>';
+}
+$('#agenda').addEventListener('click',e=>{const c=e.target.closest('[data-c]');if(c)Shell.openClient(c.dataset.c)});
+
+/* ---------- Google ---------- */
+const SAY={ok:'Google Calendar connected',denied:'You cancelled on the Google page. Nothing was connected.',expired:'That took too long. Tap Connect again.',badsecret:'Google did not accept the client secret. Save it again.',noscope:'Google did not give calendar access. Connect again and tick the calendar box.',failed:'Google did not accept the connection. Check the redirect address, then try again.',nokeys:'Save the client ID and secret first'};
+const ERR={invalid_grant:'Google ended the connection. Connect again. If this happens every week, publish the app in Google Cloud (step 3 below).',invalid_client:'Google no longer accepts the client secret. Disconnect and save the new one.',unauthorized_client:'Google no longer accepts this client ID. Disconnect and save it again.',api_off:'The Google Calendar API is off in your Google project. Turn it on, then tap Sync now.',failed:'The last sync did not finish. Pulse tries again at your next change, or tap Sync now.'};
+let G=null,edit=false;
+const api=b=>fetch('/api/google',b?{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{credentials:'same-origin',cache:'no-store'}).then(r=>r.json().then(j=>{if(!r.ok)throw new Error(j.error||'Something went wrong');return j}));
+const steps=()=>`<details class="more" ${G.saved?'':'open'}><summary>Set up in Google Cloud</summary><ol class="stp">
+ <li>Open <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Google Calendar API</a> and tap <b>Enable</b>.</li>
+ <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a>, choose your OAuth client (type: Web application) and add this under <b>Authorised redirect URIs</b>:<span class="cp"><input class="in" readonly id="ru" aria-label="Redirect address" value="${esc(G.redirectUri)}"><button type="button" class="mini" id="cpR">Copy</button></span></li>
+ <li>Open <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a> and tap <b>Publish app</b>. In testing mode, Google disconnects it every 7 days.</li></ol></details>`;
+function paint(){
+ const form=!G.saved||edit;
+ $('#gc').innerHTML=`<div class="ch"><div><h3>Google Calendar</h3><p>${G.connected?'Connected. New dates are added by themselves.':'Puts every follow-up and meeting on your calendar'}</p></div>${G.connected?'<span class="st ki1" style="--d:#0f9f67">On</span>':''}</div>`+
+ (G.error?`<p class="gerr" role="alert">${ERR[G.error]||ERR.failed}</p>`:'')+
+ (G.connected?`<p><b>${G.count}</b> ${G.count===1?'event':'events'} on your calendar${G.left?`, ${G.left} still to add`:''}</p><p class="hint">Last sync: ${G.lastSync?S.when(G.lastSync):'not yet'}. Change dates in Pulse: edits made in Google don’t come back here.</p><div class="btns" style="flex-wrap:wrap"><button class="btn pri" data-g="sync">Sync now</button>${G.error&&G.error!=='failed'?'<a class="btn" href="/api/google?a=start">Connect again</a>':''}<button class="btn" data-g="disconnect">Disconnect</button></div>`
+ :form?`${steps()}<form id="gk" autocomplete="off"><label class="lbl" for="gi">Client ID</label><input class="in" id="gi" required placeholder="….apps.googleusercontent.com" autocomplete="off"><label class="lbl" for="gs" style="margin-top:12px">Client secret</label><input class="in" id="gs" type="password" required autocomplete="new-password"><p class="hint" style="margin-top:8px">Or <label for="gf" class="lk">choose the JSON file</label> you downloaded from Google. The secret is stored encrypted and never shown again.</p><input type="file" id="gf" accept=".json" class="vh"><div class="btns"><button class="btn pri">Save</button>${edit?'<button type="button" class="btn" data-g="cancel">Cancel</button>':''}</div></form>`
+ :`${steps()}<p>Client ID and secret are saved (${esc(G.clientId)}).</p><p class="hint">Google may say “Google hasn’t verified this app”. It is your own app, so tap Advanced, then continue.</p><div class="btns" style="flex-wrap:wrap"><a class="btn pri" href="/api/google?a=start">Connect Google Calendar</a><button class="btn" data-g="edit">Change ID or secret</button></div>`);
+}
+const refresh=()=>api().then(j=>{const typing=$('#gk');G=j;if(!typing)paint()}).catch(e=>{if(!G)$('#gc').innerHTML=`<h3>Google Calendar</h3><p class="hint">${esc(e.message)}</p>`});
+$('#gc').addEventListener('click',async e=>{
+ if(e.target.id==='cpR'){try{await navigator.clipboard.writeText(G.redirectUri);Shell.toast('Copied')}catch(x){$('#ru').select()}return}
+ const b=e.target.closest('[data-g]');if(!b)return;const a=b.dataset.g;
+ if(a==='edit'||a==='cancel'){edit=a==='edit';paint();return}
+ if(a==='disconnect'&&!confirm('Disconnect Google Calendar? Events already there stay, but Pulse stops updating them.'))return;
+ b.disabled=true;if(a==='sync')b.textContent='Syncing…';
+ try{G=await api({a});Shell.toast(G.error?'Sync did not finish':a==='sync'?'Calendar is up to date':'Disconnected')}catch(x){Shell.toast(x.message)}paint()});
+$('#gc').addEventListener('change',async e=>{if(e.target.id!=='gf'||!e.target.files[0])return;
+ try{const j=JSON.parse(await e.target.files[0].text()),w=j.web||j.installed;$('#gi').value=w.client_id;$('#gs').value=w.client_secret||'';
+  Shell.toast(!j.web?'This is not a “Web application” client. Create one of that type.':!w.client_secret?'That file has no secret in it':(w.redirect_uris||[]).includes(G.redirectUri)?'Filled in. Tap Save.':'Filled in. Don’t forget step 2, the redirect address.')}catch(x){Shell.toast('That is not the file from Google')}});
+$('#gc').addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;
+ try{G=await api({a:'save',clientId:$('#gi').value,clientSecret:$('#gs').value});edit=false;paint();Shell.toast('Saved. Now tap Connect Google Calendar.')}catch(x){Shell.toast(x.message);b.disabled=false}});
+
+Shell.init({page:'calendar',render,tick:render});
+refresh();
+const q=new URLSearchParams(location.search).get('google');
+if(q){Shell.toast(SAY[q]||SAY.failed);history.replaceState(null,'','/calendar');if(q==='ok')[3,8,20].forEach(s=>setTimeout(refresh,s*1e3))}
+S.on(()=>{clearTimeout(refresh.t);refresh.t=setTimeout(()=>G&&G.connected&&refresh(),3000)});
+})();
+</script>
+</body></html>

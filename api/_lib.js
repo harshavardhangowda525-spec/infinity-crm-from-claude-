@@ -87,4 +87,4 @@ function handler(o, fn) {
     }
   };
 }
-module.exports = { Store, load, mutate, send, body, handler, sessionCookie, same, isUser, jarvisKey, newJarvisKey };
+module.exports = { sql, Store, load, mutate, send, body, handler, sessionCookie, same, isUser, jarvisKey, newJarvisKey };

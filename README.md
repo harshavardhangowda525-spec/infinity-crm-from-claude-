@@ -35,7 +35,8 @@ https://pulse-crm-alpha.vercel.app. Sign in with `APP_PASSWORD`.
   - `SESSION_SECRET`
   - `JARVIS_API_KEY`: only used until a key is created on the Jarvis page
 
-  Change any of them in Vercel, then redeploy.
+  Change any of them in Vercel, then redeploy. Changing `SESSION_SECRET` also means connecting Google Calendar again.
+- **Google Calendar:** connected on the Calendar page. The client secret and Google's token are stored encrypted in `crm_doc` row 3. Follow-ups and meetings go from Pulse to Google (`api/_google.js`), never the other way.
 
 ## Run locally
 

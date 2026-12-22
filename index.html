@@ -14,7 +14,7 @@
     <form class="qa" id="qa"><label for="qa-n">Add a new lead</label><div class="row"><input class="in" id="qa-n" placeholder="Name" maxlength="120" autocomplete="off"><input class="in" id="qa-p" type="tel" placeholder="Phone" aria-label="Phone" maxlength="40" autocomplete="off"><button class="btn pri">Add</button></div></form>
     <div id="leads"></div>
   </section>
-  <section class="card s5"><div class="ch"><div><h3>Follow-ups</h3><p>Only clients you marked Follow up</p></div><a class="mini lnkb" href="/clients?status=followup" id="seeAll"></a></div><ul class="tl fl2" id="fus"></ul></section>
+  <section class="card s5"><div class="ch"><div><h3>Meetings booked</h3><p>Soonest first</p></div><a class="mini lnkb" href="/clients?status=meeting" id="allMt"></a></div><ul class="tl fl2" id="mts" style="margin-bottom:22px"></ul><div class="ch"><div><h3>Follow-ups</h3><p>Only clients you marked Follow up</p></div><a class="mini lnkb" href="/clients?status=followup" id="seeAll"></a></div><ul class="tl fl2" id="fus"></ul></section>
 </div>
 <div class="strip" id="strip"></div>
 <section class="card">
@@ -44,22 +44,25 @@ function render(){
 
  /* calls made today */
  const calls=S.callsToday(),fu=calls.filter(c=>c.f).length,one=calls.length-fu;
- $('#made').innerHTML=`<div class="n"><b>${calls.length}</b><div><strong>${calls.length===1?'call':'calls'} made today</strong><small>${one} first ${one===1?'call':'calls'}, ${fu} follow-up ${fu===1?'call':'calls'}</small><button class="fix" onclick="Shell.openCalls()">Fix or reset</button></div></div><dl>${['notcontacted','contacted','accepted','rejected','followup'].map(k=>`<div style="--d:${Shell.dot(k)}"><dt>${k==='notcontacted'?'No answer':S.name(k)}</dt><dd>${calls.filter(c=>c.k===k).length}</dd></div>`).join('')}</dl>`;
+ $('#made').innerHTML=`<div class="n"><b>${calls.length}</b><div><strong>${calls.length===1?'call':'calls'} made today</strong><small>${one} first ${one===1?'call':'calls'}, ${fu} follow-up ${fu===1?'call':'calls'}</small><button class="fix" onclick="Shell.openCalls()">Fix or reset</button></div></div><dl>${['notcontacted','contacted','accepted','rejected','followup','meeting'].map(k=>`<div style="--d:${Shell.dot(k)}"><dt>${k==='notcontacted'?'No answer':S.name(k)}</dt><dd>${calls.filter(c=>c.k===k).length}</dd></div>`).join('')}</dl>`;
 
  /* who to call now */
  const N=newLeads(),isNew=tab?tab==='new':N.length>0,L=isNew?N:Q,q=L[0];
  $('#qtabs').innerHTML=[['new','New leads',N.length],['all','Everyone to call',Q.length]].map(t=>`<button data-qt="${t[0]}" aria-pressed="${(t[0]==='new')===isNew}">${t[1]} <b>${t[2]}</b></button>`).join('');
  if(q){const c=q.c,d=S.dial(c.phone),info=[c.contact,c.service].filter(Boolean).join(' · '),note=(q.f&&q.f.note)||c.notes||'';
-  $('#callB').innerHTML=`<div><p>${q.later&&q.f?(q.f.owner==='jarvis'?'New lead, with Jarvis for ':'New lead, planned for ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):q.f?(c.status==='new'?'New lead, call-back due ':'Follow-up due ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):c.status==='new'?'New lead':'Next to call'}</p><h2>${esc(c.name)}</h2><p>${esc(info)}</p>${note?`<p style="margin-top:8px">${esc(note.length>160?note.slice(0,160)+'…':note)}</p>`:''}</div>
+  $('#callB').innerHTML=`<div><p>${q.later&&q.f?(q.f.owner==='jarvis'?'New lead, with Jarvis for ':'New lead, planned for ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):q.f&&q.f.channel==='Meeting'?'Meeting was '+S.when(q.f.due)+'. How did it go?':q.f?(c.status==='new'?'New lead, call-back due ':'Follow-up due ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):c.status==='new'?'New lead':'Next to call'}</p><h2>${esc(c.name)}</h2><p>${esc(info)}</p>${note?`<p style="margin-top:8px">${esc(note.length>160?note.slice(0,160)+'…':note)}</p>`:''}</div>
   <div class="ph0">${esc(c.phone||'No phone saved')}</div>
   <div class="row">${d?`<a class="btn pri" href="tel:+${d}">Call</a><a class="btn w" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn w" data-skip="${c.id}">Skip for now</button><button class="btn w" data-give="${c.id}">Give to Jarvis</button><button class="btn w" data-c="${c.id}">Open client</button></div>
-  <div><p style="margin-bottom:8px">How did it go? One tap saves it and brings up the next client.</p><div class="out">${[['noanswer','No answer','notcontacted'],...['contacted','accepted','rejected','followup'].map(k=>[k,S.name(k),k])].map(o=>`<button style="--d:${Shell.dot(o[2])}" data-res="${o[0]}" data-id="${c.id}">${o[1]}</button>`).join('')}</div></div>`}
+  <div><p style="margin-bottom:8px">How did it go? One tap saves it and brings up the next client.</p><div class="out">${[['noanswer','No answer','notcontacted'],...['contacted','accepted','rejected','followup','meeting'].map(k=>[k,S.name(k),k])].map(o=>`<button style="--d:${Shell.dot(o[2])}" data-res="${o[0]}" data-id="${c.id}">${o[1]}</button>`).join('')}</div></div>`}
  else $('#callB').innerHTML=isNew?'<div><h2>No new leads left</h2><p>Add one below, or <a href="/clients?import">import a file</a>.</p></div>':'<div><h2>All calls done</h2><p>Add a lead below to keep going.</p></div>';
  const more=isNew?L.slice(1,6):[];
  $('#leads').innerHTML=more.length?`<div class="lh"><b>More new leads</b><a href="/clients?status=new">See all ${N.length}</a></div><ul class="ll">${more.map(({c,f,later})=>`<li><button data-pick="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.phone||'No phone',later&&f?(f.owner==='jarvis'?'with Jarvis':Shell.dayName(f.due)):''].filter(Boolean).join(' · '))}</small></button>${S.dial(c.phone)?`<a class="mini" href="tel:+${S.dial(c.phone)}" data-pick="${c.id}" aria-label="Call ${esc(c.name)}">Call</a>`:''}</li>`).join('')}</ul>`:'';
 
 
- /* follow-ups */
+ /* meetings, then follow-ups */
+ const M=S.clients().filter(c=>c.status==='meeting').map(c=>[c,S.followups({clientId:c.id,done:false}).find(f=>f.channel==='Meeting')]).sort((a,b)=>(a[1]?a[1].due:Infinity)-(b[1]?b[1].due:Infinity)||0);
+ $('#allMt').textContent='See all '+M.length;
+ $('#mts').innerHTML=M.slice(0,5).map(([c,f])=>`<li><span class="tm ${f&&f.due<now?'neg':''}">${f?(f.due<Shell.midnight()?S.date(f.due):Shell.dayName(f.due))+'<br>'+S.time(f.due):'No date'}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${esc((f&&f.note)||c.phone)}</small></span><button class="mini" data-meet="${c.id}">Change</button></li>`).join('')||'<li class="empty" style="display:block">No meetings booked</li>';
  const F=S.clients().filter(c=>c.status==='followup').map(c=>[c,S.nextFollowup(c.id)]).sort((a,b)=>(a[1]?a[1].due:Infinity)-(b[1]?b[1].due:Infinity)||0);
  $('#seeAll').textContent='See all '+F.length;
  $('#fus').innerHTML=F.slice(0,6).map(([c,f])=>`<li><span class="tm ${f&&f.due<Shell.midnight()?'neg':''}">${f?Shell.dayName(f.due):'No date'}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${esc(c.phone)}${f&&f.owner==='jarvis'?' · with Jarvis':''}</small></span>${f&&f.owner==='jarvis'?`<button class="mini" data-take="${f.id}">Take over</button>`:`<button class="mini" data-date="${c.id}">Change</button>`}</li>`).join('')||'<li class="empty" style="display:block">No one to follow up</li>';
@@ -79,6 +82,7 @@ document.addEventListener('click',e=>{
  const sk=e.target.closest('[data-skip]');if(sk){pick=null;skip=skip.filter(i=>i!==sk.dataset.skip).concat(sk.dataset.skip);render();return}
  const qt=e.target.closest('[data-qt]');if(qt){tab=qt.dataset.qt;pick=null;try{localStorage.setItem('pulse.calltab',tab)}catch(e){}render();return}
  const pk=e.target.closest('[data-pick]');if(pk){pick=pk.dataset.pick;setTimeout(()=>{render();$('#call').scrollIntoView({block:'nearest'})});return}
+ const mt=e.target.closest('[data-meet]');if(mt){Shell.setStatus(mt.dataset.meet,'meeting');return}
  const dt=e.target.closest('[data-date]');if(dt){Shell.setStatus(dt.dataset.date,'followup');return}
  const gv=e.target.closest('[data-give]');if(gv){Shell.setStatus(gv.dataset.give,'followup',false,'jarvis');return}
  const tk=e.target.closest('[data-take]');if(tk){Shell.takeOver(tk.dataset.take);return}
