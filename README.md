@@ -4,16 +4,14 @@ A day-to-day CRM for Infinity Web & Apps. It's built on the Pulse Bento design a
 
 ## Pages
 
-- **Dashboard** (`index.html`)
-  - Follow-ups today, win rate and alerts
-  - Status cards
-  - A drag-and-drop board by status
-  - Today's timeline, and Jarvis's queue
+- **Today** (`index.html`)
+  - Calls made today, by result
+  - One client at a time to call: follow-ups due, then new, then not contacted
+  - Follow-ups, status cards and a drag-and-drop board
 - **Clients** (`clients.html`)
-  - Status tabs, search and filters
-  - A sortable table
-  - CSV export
-- **Analytics** (`/analytics`): revenue, pipeline, funnel, lead sources, follow-up discipline and deals at risk, all computed from your real clients and follow-ups.
+  - Status filters (Follow up also filters by date), search, one-tap status changes
+  - CSV import and export
+- **Analytics** (`analytics.html`): company valuation against its target, and calls and status changes counted from `settings.statsFrom`
 - **Jarvis** (`jarvis.html`)
   - Link and number
   - Permissions and rules (quiet hours, approval limit)
@@ -21,7 +19,7 @@ A day-to-day CRM for Infinity Web & Apps. It's built on the Pulse Bento design a
   - Backup and restore
 - **Everywhere**
   - **Add client** drawer
-  - Client profile: status stepper, follow-ups for you or Jarvis, details, activity
+  - Client profile: status, follow-ups for you or Jarvis, details, activity
   - Alerts bell with approvals
   - Optional desktop notifications
 
@@ -54,4 +52,7 @@ See [docs/JARVIS_API.md](docs/JARVIS_API.md).
 - `assets/store.js`: data, alerts and Jarvis rules (shared by browser and server)
 - `api/`: sign-in, state, operations, Jarvis endpoints
 - `assets/shell.js`: header, bell, drawers and notifications
-- `assets/analytics.js`: the analytics page
+
+## Statuses
+
+New, Not contacted, Contacted, Accepted, Rejected, Follow up. Only Follow up clients have follow-ups. Accepted and Rejected close any that are open. Data saved with the older stages is converted when it loads (`migrate` in `assets/store.js`).

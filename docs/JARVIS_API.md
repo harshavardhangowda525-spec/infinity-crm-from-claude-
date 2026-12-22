@@ -43,7 +43,7 @@ The Jarvis page can still copy the queue and paste results by hand, as a fallbac
     "followupId": "f3",
     "outcome": "Photos ready Monday",
     "summary": "Called Asha, 2m 40s. …",
-    "status": "quoted",
+    "status": "followup",
     "next": { "due": "2026-12-22T11:00", "channel": "WhatsApp", "note": "Send draft" }
   }],
   "leads": [{
@@ -58,8 +58,10 @@ The Jarvis page can still copy the queue and paste results by hand, as a fallbac
 
 - **Unlinked:** nothing is applied.
 - **Results:** Jarvis can complete only follow-ups that are assigned to Jarvis. Logging needs "Log calls and messages" to be on.
-- **Status:** Jarvis can move a client up to **Negotiating** only. Won and Lost are always yours.
-- **Approval:** a move to Quoted or Negotiating on a deal above **Ask me before deals over** becomes an approval request in Alerts.
+- **Status:** one of `new`, `notcontacted`, `contacted`, `accepted`, `rejected`, `followup`. Jarvis can set any except `accepted` and `rejected`, which are always yours. The old names still work: `quoted` and `negotiating` mean `followup`.
+- **Closed clients:** nobody can plan a follow-up for an Accepted or Rejected client. A `next` for one is skipped.
+- **Follow-ups:** planning a `next` moves the client to Follow up.
+- **Approval:** a move to Follow up on a deal above **Ask me before deals over** becomes an approval request in Alerts.
 - **Quiet hours:** a Jarvis follow-up due inside quiet hours (default 21:00–09:00) moves to the next morning.
 - **Leads:** creating leads needs "Create new leads" to be on.
 - **Prices, discounts and invoices:** these always go to you.

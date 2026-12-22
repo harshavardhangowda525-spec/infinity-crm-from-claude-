@@ -1,119 +1,77 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pulse — Dashboard</title>
+<title>Pulse — Today</title>
 <link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css">
 </head><body>
 <div class="wrap">
 <header id="shell"></header>
-
-<div class="ph"><div class="head"><h1 id="greet"></h1><p id="sub"></p></div><div class="sp"></div><a class="btn pri" id="importCta" href="/clients?import" hidden>Import clients from your old CRM</a></div>
-
-<div class="grid g12">
-  <section class="card s4 c-rec">
-    <div><h4>Follow-ups today</h4><div class="big num" id="todayN">0</div><small id="todaySub"></small><div id="todayList"></div></div>
-    <div class="score"><div class="row"><small>Done today</small><b id="doneN">0</b></div><div class="bar"><i id="doneBar" style="width:0"></i></div><small id="doneSub"></small></div>
-  </section>
-  <section class="card s3 c-ring">
-    <div class="ch"><div><h3>Win rate</h3><p>Won vs lost, all time</p></div></div>
-    <div class="ringw"><div class="ring"><svg id="ring" viewBox="0 0 120 120" aria-hidden="true"></svg><div class="rv"><b id="ringV">0%</b><small>won</small></div></div><div class="ringMeta" id="ringMeta"></div></div>
-  </section>
-  <section class="card s5 c-narr">
-    <div class="ch"><div><h3>Needs a look</h3><p>Alerts from your follow-ups and from Jarvis</p></div><a class="mini" style="display:inline-grid;place-items:center;text-decoration:none;background:rgba(255,255,255,.1);color:#fff" href="#" id="openBell">All alerts</a></div>
-    <ul class="narr" id="alerts"></ul>
-  </section>
+<div class="ph"><div class="head"><h1>Today’s calls</h1><p id="sub"></p></div><div class="sp"></div><a class="btn pri" id="importCta" href="/clients?import" hidden>Import clients from your old CRM</a></div>
+<section class="card made" id="made"></section>
+<div class="grid g12 top2">
+  <section class="card s7 call" id="call"></section>
+  <section class="card s5"><div class="ch"><div><h3>Follow-ups</h3><p>Only clients you marked Follow up</p></div><a class="mini lnkb" href="/clients?status=followup" id="seeAll"></a></div><ul class="tl fl2" id="fus"></ul></section>
 </div>
-
 <div class="strip" id="strip"></div>
-
-<div class="grid g12">
-  <section class="card s12">
-    <div class="ch"><div><h3>Board</h3><p>Drag a client to change its status · click to open</p></div><a class="btn" href="/clients">Open client list →</a></div>
-    <div class="board" id="board"></div>
-  </section>
-</div>
-
-<div class="grid g12">
-  <section class="card s7">
-    <div class="ch"><div><h3>Today, hour by hour</h3><p>Yours and Jarvis’s follow-ups</p></div><div class="lg"><span><span class="who me">YOU</span></span><span><span class="who jarvis">JARVIS</span></span></div></div>
-    <ul class="tl" id="tl"></ul>
-  </section>
-  <section class="card s5">
-    <div class="ch"><div><h3>Jarvis is on it</h3><p>Next follow-ups in Jarvis’s queue</p></div><a class="btn" href="/jarvis">Jarvis →</a></div>
-    <ul class="tl" id="jq"></ul>
-  </section>
-</div>
+<section class="card">
+  <div class="ch"><div><h3>Board</h3><p>Drag a client to another column to change the status · click to open</p></div></div>
+  <div class="board" id="board"></div>
+</section>
 </div>
 
 <script src="/assets/store.js"></script>
 <script src="/assets/shell.js"></script>
 <script>
 (function(){
-const S=Store,$=s=>document.querySelector(s),esc=S.esc;
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let first=true;
-function countUp(el,to,fmt){if(reduce||!first){el.textContent=fmt(to);return}const t0=performance.now();(function f(t){const p=Math.max(0,Math.min(1,(t-t0)/900)),e=1-Math.pow(1-p,3);el.textContent=fmt(to*e);if(p<1)requestAnimationFrame(f)})(t0)}
+const S=Store,$=s=>document.querySelector(s),esc=S.esc,LANE=40;
+let skip=[];   // "Skip for now", until the page is reloaded
+const queue=()=>S.callQueue().map((q,i)=>[skip.indexOf(q.c.id),i,q]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
 
 function render(){
- const st=S.stats(),A=S.alerts(),h=new Date().getHours(),me=S.state.settings.owner;
- $('#greet').textContent=(h<12?'Good morning':h<18?'Good afternoon':'Good evening')+(me?', '+me:'');
- $('#sub').innerHTML=`${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})} · <b>${st.openN}</b> open deals worth <b>${S.inr(st.openV)}</b>${st.overdue?` · <b class="neg">${st.overdue} overdue</b>`:''}`;
+ const st=S.stats(),Q=queue(),now=Date.now();
+ $('#sub').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})+', '+Q.length+' still to call';
  $('#importCta').hidden=S.clients().length>0;
 
- /* lime: today */
- const today=st.today.slice().sort((a,b)=>a.due-b.due), pend=today.filter(f=>!f.done), mine=pend.filter(f=>f.owner==='me').length;
- countUp($('#todayN'),today.length,x=>Math.round(x));
- $('#todaySub').innerHTML=`<b>${mine}</b> need you · ${pend.length-mine} with Jarvis`;
- $('#todayList').innerHTML=pend.slice(0,3).map(f=>{const c=S.client(f.clientId);return `<div class="rl"><span>${S.time(f.due)} · ${esc(c.name)}</span><b>${f.owner==='jarvis'?'Jarvis':'You'}</b></div>`}).join('')||'<div class="rl"><span>Nothing left for today</span><b>✓</b></div>';
- const dp=today.length?st.todayDone/today.length*100:0;
- $('#doneN').textContent=st.todayDone+' / '+today.length;
- requestAnimationFrame(()=>$('#doneBar').style.width=dp+'%');
- $('#doneSub').textContent=st.overdue?st.overdue+' overdue from earlier':'Nothing overdue';
+ /* calls made today */
+ const calls=S.callsToday(),fu=calls.filter(c=>c.f).length,one=calls.length-fu;
+ $('#made').innerHTML=`<div class="n"><b>${calls.length}</b><div><strong>${calls.length===1?'call':'calls'} made today</strong><small>${one} first ${one===1?'call':'calls'}, ${fu} follow-up ${fu===1?'call':'calls'}</small></div></div><dl>${['notcontacted','contacted','accepted','rejected','followup'].map(k=>`<div style="--d:${Shell.dot(k)}"><dt>${k==='notcontacted'?'No answer':S.name(k)}</dt><dd>${calls.filter(c=>c.k===k).length}</dd></div>`).join('')}</dl>`;
 
- /* purple: win rate ring */
- const R=52,C=2*Math.PI*R,p=st.winRate/100;
- $('#ring').innerHTML=`<circle class="rg-bg" cx="60" cy="60" r="${R}" fill="none" stroke-width="10"/><circle class="rg-fg" cx="60" cy="60" r="${R}" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${first&&!reduce?C:C*(1-p)}" transform="rotate(-90 60 60)"/>`;
- if(first&&!reduce){const fg=$('#ring .rg-fg');setTimeout(()=>{fg.style.transition='stroke-dashoffset 1.3s cubic-bezier(.2,.8,.2,1)';fg.style.strokeDashoffset=C*(1-p)},60)}
- countUp($('#ringV'),st.winRate,x=>Math.round(x)+'%');
- $('#ringMeta').innerHTML=`<div><span>Open</span><b>${S.inr(st.openV)}</b></div><div><span>Won · ${new Date().toLocaleDateString('en-IN',{month:'short'})}</span><b>${S.inr(st.wonMonthV)}</b></div><div><span>New · 7 days</span><b>${st.newWeek}</b></div>`;
+ /* who to call now */
+ const q=Q[0];
+ if(q){const c=q.c,d=S.dial(c.phone),info=[c.contact,c.service].filter(Boolean).join(' · '),note=(q.f&&q.f.note)||c.notes||'';
+  $('#call').innerHTML=`<div><p>${q.f?'Follow-up due '+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):c.status==='new'?'New client':'Next to call'}</p><h2>${esc(c.name)}</h2><p>${esc(info)}</p>${note?`<p style="margin-top:8px">${esc(note.length>160?note.slice(0,160)+'…':note)}</p>`:''}</div>
+  <div class="ph0">${esc(c.phone||'No phone saved')}</div>
+  <div class="row">${d?`<a class="btn pri" href="tel:+${d}">Call</a><a class="btn w" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn w" data-skip="${c.id}">Skip for now</button><button class="btn w" data-c="${c.id}">Open client</button></div>
+  <div><p style="margin-bottom:8px">How did it go? One tap saves it and brings up the next client.</p><div class="out">${[['noanswer','No answer','notcontacted'],...['contacted','accepted','rejected','followup'].map(k=>[k,S.name(k),k])].map(o=>`<button style="--d:${Shell.dot(o[2])}" data-res="${o[0]}" data-id="${c.id}">${o[1]}</button>`).join('')}</div></div>`}
+ else $('#call').innerHTML='<div><h2>All calls done</h2><p>Add a client to keep going.</p></div>';
 
- /* dark: alerts */
- $('#alerts').innerHTML=A.length?A.slice(0,5).map(a=>`<li class="n-${a.kind}" data-c="${a.clientId}" style="cursor:pointer"><span class="n-tag">${a.tag}</span><span class="n-tx">${a.text}</span></li>`).join(''):'<li><span class="n-tx">All clear. Nothing overdue and nothing waiting on you.</span></li>';
+ /* follow-ups */
+ const F=S.clients().filter(c=>c.status==='followup').map(c=>[c,S.nextFollowup(c.id)]).sort((a,b)=>(a[1]?a[1].due:Infinity)-(b[1]?b[1].due:Infinity)||0);
+ $('#seeAll').textContent='See all '+F.length;
+ $('#fus').innerHTML=F.slice(0,6).map(([c,f])=>`<li><span class="tm ${f&&f.due<Shell.midnight()?'neg':''}">${f?Shell.dayName(f.due):'No date'}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${esc(c.phone)}${f&&f.owner==='jarvis'?' · with Jarvis':''}</small></span><button class="mini" data-date="${c.id}">Change date</button></li>`).join('')||'<li class="empty" style="display:block">No one to follow up</li>';
 
- /* status strip */
- const max=Math.max(1,...S.STATUSES.map(s=>st.by[s.k].n));
- $('#strip').innerHTML=S.STATUSES.map(s=>`<a class="kpi stc ${s.ki}" style="--d:${s.dot}" href="/clients?status=${s.k}"><div class="k-l">${s.n}</div><div class="k-v num">${st.by[s.k].n}</div><div class="k-t">${S.inr(st.by[s.k].v)}</div><div class="bar" style="grid-column:1/-1"><i style="width:${st.by[s.k].n/max*100}%"></i></div></a>`).join('');
+ $('#strip').innerHTML=S.STATUSES.map(s=>`<a class="kpi stc ${s.ki}" style="--d:${s.dot}" href="/clients?status=${s.k}"><div class="k-l">${s.n}</div><div class="k-v num">${st.by[s.k]}</div><small>${s.d}</small></a>`).join('');
 
- /* board */
- const now=Date.now();
- const keepScroll={};document.querySelectorAll('#board .lane').forEach(l=>{const b=l.querySelector('.lane-b');if(b)keepScroll[l.dataset.st]=b.scrollTop});
+ /* board: newest first, long columns stop at LANE cards */
+ const keep={};document.querySelectorAll('#board .lane').forEach(l=>keep[l.dataset.st]=l.querySelector('.lane-b').scrollTop);
  $('#board').innerHTML=S.STATUSES.map(s=>{const cs=S.clients().filter(c=>c.status===s.k).sort((a,b)=>b.updatedAt-a.updatedAt);
-  return `<div class="lane" data-st="${s.k}"><div class="lane-h"><span class="st ${s.ki}" style="--d:${s.dot}">${s.n}</span><span>${cs.length} · ${S.inr(cs.reduce((a,c)=>a+c.value,0))}</span></div><div class="lane-b">
-  ${cs.length?'':'<p class="lane-e">Drop a client here</p>'}${cs.map((c,i)=>{const n=S.nextFollowup(c.id);return `<button class="dc" draggable="true" data-id="${c.id}" style="animation-delay:${first?Math.min(i,12)*40:0}ms"><b>${esc(c.name)}</b><small>${esc(c.contact||c.category)} · ${esc(c.service)}</small><span class="dm"><strong>${S.inr(c.value)}</strong>${n?`<em class="${n.due<now?'neg':''}">${n.owner==='jarvis'?'J · ':''}${S.when(n.due)}</em>`:'<em>—</em>'}</span></button>`}).join('')}</div></div>`}).join('');
- document.querySelectorAll('#board .lane').forEach(l=>{const v=keepScroll[l.dataset.st];if(v)l.querySelector('.lane-b').scrollTop=v});
-
- /* today timeline */
- $('#tl').innerHTML=today.length?today.map(f=>{const c=S.client(f.clientId);return `<li class="${f.done?'done':''}"><span class="tm ${!f.done&&f.due<now?'neg':''}">${S.time(f.due)}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b> ${Shell.who(f.done?(f.doneBy||f.owner):f.owner)}<small>${f.channel} · ${esc(f.done&&f.outcome?f.outcome:f.note)}</small></span><span class="acts">${f.done?'<span class="mut" style="font-size:12px">done</span>':`${f.owner==='me'?`<button class="mini" data-j="${f.id}">To Jarvis</button>`:''}<button class="mini lime" data-done="${f.id}">Done</button>`}</span></li>`}).join(''):'<li><span></span><span class="tx mut">No follow-ups today.</span><span></span></li>';
-
- /* jarvis queue */
- const q=S.followups({owner:'jarvis',done:false}).slice(0,6);
- $('#jq').innerHTML=q.length?q.map(f=>{const c=S.client(f.clientId);return `<li><span class="tm ${f.due<now?'neg':''}">${S.sameDay(f.due,now)?S.time(f.due):S.date(f.due)}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${f.channel} · ${esc(f.note)}</small></span><span class="acts"><button class="mini" data-take="${f.id}">Take it</button></span></li>`}).join(''):'<li><span></span><span class="tx mut">Jarvis has nothing queued. Assign a follow-up to Jarvis from any client.</span><span></span></li>';
- first=false;
+  return `<div class="lane ${s.k==='rejected'?'shut':''}" data-st="${s.k}"><div class="lane-h">${s.n}<span>${cs.length}</span></div><div class="lane-b">${cs.length?'':'<p class="lane-e">Drop a client here</p>'}${cs.slice(0,LANE).map(c=>{const f=S.closed(c.status)?null:S.nextFollowup(c.id);return `<button class="dc" draggable="true" data-id="${c.id}"><b>${esc(c.name)}</b><small>${esc(c.service)}</small>${f?`<span class="dm"><em class="${f.due<Shell.midnight()?'neg':''}">${Shell.dayName(f.due)}</em></span>`:''}</button>`}).join('')}${cs.length>LANE?`<a class="lane-e" style="display:block" href="/clients?status=${s.k}">See all ${cs.length}</a>`:''}</div></div>`}).join('');
+ document.querySelectorAll('#board .lane').forEach(l=>{if(keep[l.dataset.st])l.querySelector('.lane-b').scrollTop=keep[l.dataset.st]});
 }
 
 document.addEventListener('click',e=>{
- const c=e.target.closest('[data-c]');if(c&&!e.target.closest('#shell')){Shell.openClient(c.dataset.c);return}
- const d=e.target.closest('.dc');if(d){Shell.openClient(d.dataset.id);return}
- const done=e.target.closest('[data-done]');if(done&&!e.target.closest('#drawer')){S.completeFollowup(done.dataset.done);Shell.toast('Marked done');return}
- const j=e.target.closest('[data-j]');if(j){S.reassign(j.dataset.j,'jarvis');Shell.toast('Handed to Jarvis');return}
- const t=e.target.closest('[data-take]');if(t){S.reassign(t.dataset.take,'me');Shell.toast('Moved to your list');return}
- if(e.target.closest('#openBell')){e.preventDefault();e.stopPropagation();document.getElementById('bell').click()}
+ if(e.target.closest('#shell,#drawer,#askM'))return;
+ const res=e.target.closest('[data-res]');if(res){Shell.setStatus(res.dataset.id,res.dataset.res,true);return}
+ const sk=e.target.closest('[data-skip]');if(sk){skip=skip.filter(i=>i!==sk.dataset.skip).concat(sk.dataset.skip);render();return}
+ const dt=e.target.closest('[data-date]');if(dt){Shell.setStatus(dt.dataset.date,'followup');return}
+ const c=e.target.closest('[data-c]');if(c){Shell.openClient(c.dataset.c);return}
+ const d=e.target.closest('.dc');if(d)Shell.openClient(d.dataset.id);
 });
 /* drag & drop on the board */
 let dragId=null;
 document.addEventListener('dragstart',e=>{const d=e.target.closest('.dc');if(!d)return;dragId=d.dataset.id;d.classList.add('drag');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragId)});
-document.addEventListener('dragend',e=>{document.querySelectorAll('.dc.drag,.lane.over').forEach(x=>x.classList.remove('drag','over'))});
+document.addEventListener('dragend',()=>document.querySelectorAll('.dc.drag,.lane.over').forEach(x=>x.classList.remove('drag','over')));
 document.addEventListener('dragover',e=>{const l=e.target.closest('.lane');if(!l||!dragId)return;e.preventDefault();document.querySelectorAll('.lane.over').forEach(x=>x!==l&&x.classList.remove('over'));l.classList.add('over')});
-document.addEventListener('drop',e=>{const l=e.target.closest('.lane');if(!l||!dragId)return;e.preventDefault();const c=S.client(dragId);if(c&&c.status!==l.dataset.st){S.setStatus(dragId,l.dataset.st,'me');Shell.toast(`${c.name} → ${S.name(l.dataset.st)}`)}dragId=null});
+document.addEventListener('drop',e=>{const l=e.target.closest('.lane');if(!l||!dragId)return;e.preventDefault();const c=S.client(dragId);if(c&&c.status!==l.dataset.st)Shell.setStatus(dragId,l.dataset.st);dragId=null});
 
 Shell.init({page:'dashboard',render,tick:render});
 })();

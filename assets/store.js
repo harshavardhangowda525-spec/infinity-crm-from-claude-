@@ -6,12 +6,17 @@
   const KEY = 'pulse.crm.v1', DAY = 864e5, HOUR = 36e5;
 
   const STATUSES = [
-    { k: 'new', n: 'New', ki: 'ki2', dot: '#2f8fe0' },
-    { k: 'contacted', n: 'Contacted', ki: 'ki0', dot: '#5b4bff' },
-    { k: 'quoted', n: 'Quoted', ki: 'ki4', dot: '#c98a00' },
-    { k: 'negotiating', n: 'Negotiating', ki: 'ki3', dot: '#f0603a' },
-    { k: 'won', n: 'Won', ki: 'ki1', dot: '#0f9f67' },
-    { k: 'lost', n: 'Lost', ki: 'ki5', dot: '#e8375f' }];
+    { k: 'new', n: 'New', ki: 'ki2', dot: '#2f8fe0', d: 'Just added' },
+    { k: 'notcontacted', n: 'Not contacted', ki: 'ki4', dot: '#c98a00', d: 'Still to call' },
+    { k: 'contacted', n: 'Contacted', ki: 'ki0', dot: '#5b4bff', d: 'Spoke to them' },
+    { k: 'accepted', n: 'Accepted', ki: 'ki1', dot: '#0f9f67', d: 'Said yes' },
+    { k: 'rejected', n: 'Rejected', ki: 'ki5', dot: '#e8375f', d: 'Closed for good' },
+    { k: 'followup', n: 'Follow up', ki: 'ki3', dot: '#e0532d', d: 'Call them back' }];
+  /* names used before the redesign: old backups and Jarvis may still send them */
+  const ALIAS = { quoted: 'followup', negotiating: 'followup', won: 'accepted', lost: 'rejected' };
+  const norm = k => (Object.prototype.hasOwnProperty.call(ALIAS, k) ? ALIAS[k] : k);
+  const closed = k => k === 'accepted' || k === 'rejected';   // no follow-ups for these
+  const spoke = k => ['contacted', 'accepted', 'rejected', 'followup'].includes(k);   // reaching one of these means a call was made
   const ORDER = Object.fromEntries(STATUSES.map((s, i) => [s.k, i]));
   const LISTS = {
     categories: ['Fitness', 'Healthcare', 'Food & café', 'Restaurant', 'Retail', 'Beauty & salon', 'Education', 'Real estate', 'Other'],
@@ -21,6 +26,8 @@
   };
 
   /* ---------- helpers ---------- */
+  /* digits with country code, for tel: and wa.me links. Indian numbers are often saved as 98… or 098… */
+  const dial = p => { let d = String(p || '').replace(/\D/g, ''); if (!/^\s*\+/.test(String(p || ''))) { d = d.replace(/^0+/, ''); if (d.length === 10) d = '91' + d; } return d.length >= 8 ? d : ''; };
   const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const at = (d, h, m = 0) => { const x = new Date(); x.setHours(h, m, 0, 0); return x.getTime() + d * DAY; };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,6 +54,8 @@
   function defaults() {
     return {
       owner: 'Harshavardhan', target: 0,
+      valuation: { low: 50000, high: 60000, target: 1000000, by: '2027-01-31' },
+      statsFrom: Date.UTC(2026, 11, 22, 10, 0),   // analytics count from here; everything earlier is left out
       jarvis: {
         linked: true, number: '', lastSync: null, cadence: '2d', language: 'English + Kannada',
         quietFrom: 21, quietTo: 9, askAbove: 50000,
@@ -56,7 +65,7 @@
     };
   }
 
-  function blank() { return { v: 1, clients: [], followups: [], activity: [], approvals: [], read: {}, notified: {}, settings: defaults() }; }
+  function blank() { return { v: 1, schema: 2, clients: [], followups: [], activity: [], calls: [], undo: null, approvals: [], read: {}, notified: {}, settings: defaults() }; }
 
   /* ---------- state ---------- */
   const IS_BROWSER = typeof window !== 'undefined' && typeof document !== 'undefined';
@@ -72,8 +81,21 @@
     S.settings = Object.assign(d, S.settings || {});
     S.settings.jarvis = Object.assign(defaults().jarvis, S.settings.jarvis || {});
     S.settings.jarvis.perms = Object.assign(defaults().jarvis.perms, S.settings.jarvis.perms || {});
-    S.read = S.read || {}; S.notified = S.notified || {}; S.approvals = S.approvals || [];
+    S.read = S.read || {}; S.notified = S.notified || {}; S.approvals = S.approvals || []; S.calls = S.calls || [];
+    if (S.schema !== 2) migrate();
   }
+  /* Old stages → the six statuses. Clients that are closed lose their open follow-ups. */
+  function migrate() {
+    const shut = {};
+    S.clients.forEach(c => {
+      c.status = ORDER[norm(c.status)] != null ? norm(c.status) : 'new'; shut[c.id] = closed(c.status);
+      (c.history = c.history || []).forEach(h => { h.from = norm(h.from); h.to = norm(h.to); });
+    });
+    S.followups.forEach(f => { if (!f.done && shut[f.clientId]) closeFu(f, 'Closed: client no longer needs follow-up'); });
+    S.approvals.forEach(a => { if (a.action) a.action.to = norm(a.action.to); });
+    S.schema = 2;
+  }
+  function closeFu(f, why) { f.done = true; f.doneAt = Date.now(); f.outcome = why; f.doneBy = f.owner; f.closed = true; }
   function persist() { if (!IS_BROWSER) return; try { localStorage.setItem(CACHE, JSON.stringify(S)); } catch (e) { console.warn('Could not save', e); } }
   const subs = new Set();
   function emit() { persist(); subs.forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
@@ -94,15 +116,17 @@
   function touch(c) { c.updatedAt = Date.now(); }
 
   function addClient(d, first) {
+    const st0 = ORDER[norm(d.status)] != null ? norm(d.status) : 'new';
     const c = {
       id: d.id || uid('c'), name: (d.name || '').trim() || 'Untitled client', contact: d.contact || '', phone: d.phone || '', email: d.email || '',
       category: d.category || 'Other', service: d.service || 'Website', value: Math.max(0, +d.value || 0), source: d.source || 'Referral',
-      status: ORDER[d.status] != null ? d.status : 'new', createdAt: Date.now(), updatedAt: Date.now(), wonAt: d.status === 'won' ? Date.now() : null,
-      notes: d.notes || '', history: [{ at: Date.now(), from: null, to: ORDER[d.status] != null ? d.status : 'new', by: d.by || 'me' }]
+      status: st0, createdAt: Date.now(), updatedAt: Date.now(), wonAt: st0 === 'accepted' ? Date.now() : null,
+      notes: d.notes || '', history: [{ at: Date.now(), from: null, to: st0, by: d.by || 'me' }]
     };
     S.clients.push(c);
     log(c.id, d.by || 'me', 'created', d.by === 'jarvis' ? 'Jarvis created this lead.' : 'Client added.');
-    if (first && first.due) addFollowup(Object.assign({ clientId: c.id }, first), true);
+    if (d.called && d.by !== 'jarvis') S.calls.push({ clientId: c.id, at: Date.now(), k: spoke(st0) ? st0 : 'notcontacted', f: 0 });
+    if (first && first.due && !closed(st0)) addFollowup(Object.assign({ clientId: c.id }, first), true);
     emit(); return c;
   }
   function updateClient(id, patch, by = 'me') {
@@ -111,27 +135,89 @@
     if ('value' in patch) c.value = Math.max(0, +patch.value || 0);
     touch(c); emit();
   }
-  /* by: 'me' | 'jarvis'. Jarvis may only move up to Negotiating, and asks first above the deal limit. */
-  function setStatus(id, to, by = 'me') {
-    const c = client(id); if (!c || ORDER[to] == null || c.status === to) return { ok: false };
+  /* ---------- calls ----------
+     S.calls: one entry per call you made { clientId, at, k: result, f: 1 when it was a follow-up call }. */
+  const callsToday = () => S.calls.filter(x => sameDay(x.at, Date.now()));
+  /* the server runs in UTC, so "today" for a write comes from the browser (o.day = local midnight) */
+  const dayStart = o => (o && +o.day) || new Date().setHours(0, 0, 0, 0);
+  const openFus = id => S.followups.filter(f => f.clientId === id && !f.done);
+  function remember(c, token) {
+    S.undo = token ? { token, clientId: c.id, client: JSON.parse(JSON.stringify(c)), followups: JSON.parse(JSON.stringify(S.followups.filter(f => f.clientId === c.id))), calls: JSON.parse(JSON.stringify(S.calls.filter(x => x.clientId === c.id))), acts: S.activity.filter(a => a.clientId === c.id).map(a => a.id) } : null;
+  }
+  function undoLast(token) {
+    const u = S.undo; if (!u || !token || u.token !== token) return;
+    const i = S.clients.findIndex(c => c.id === u.clientId); if (i < 0) return;
+    S.clients[i] = u.client;
+    S.followups = S.followups.filter(f => f.clientId !== u.clientId).concat(u.followups);
+    S.calls = S.calls.filter(x => x.clientId !== u.clientId).concat(u.calls);
+    S.activity = S.activity.filter(a => a.clientId !== u.clientId || u.acts.includes(a.id));
+    S.undo = null; emit();
+  }
+  function move(c, to, by) {
+    if (c.status === to) return;
+    const from = c.status;
+    c.history.push({ at: Date.now(), from, to, by }); c.status = to;
+    if (to === 'accepted') c.wonAt = Date.now();
+    log(c.id, by, 'status', `Status: ${name(from)} → ${name(to)}.`);
+  }
+  /* one date per client: a new date replaces whatever was planned, no date just clears it */
+  function plan(c, o, by) {
+    openFus(c.id).forEach(f => closeFu(f, 'Replaced by a new date'));
+    if (+o.due) addFollowup({ clientId: c.id, due: +o.due, channel: 'Call', owner: 'me', note: o.note || '', by }, true);
+  }
+  /* The result of a call: 'noanswer' or a status. Always counts as one call. o: { due, day, token } */
+  function logCall(id, result, o = {}) {
+    const c = client(id); if (!c) return { ok: false };
+    const to = norm(result);
+    if (to !== 'noanswer' && !spoke(to)) return { ok: false };
+    remember(c, o.token);
+    S.calls.push({ clientId: id, at: Date.now(), k: to === 'noanswer' ? 'notcontacted' : to, f: c.status === 'followup' || openFus(id).length ? 1 : 0 });
+    log(id, 'me', 'call', to === 'noanswer' ? 'Called: no answer.' : `Called: ${name(to).toLowerCase()}.`);
+    if (to === 'noanswer') { if (c.status === 'new') move(c, 'notcontacted', 'me'); }
+    else {
+      move(c, to, 'me');
+      if (to === 'followup') plan(c, o, 'me'); else openFus(id).forEach(f => closeFu(f, 'Called: ' + name(to).toLowerCase()));
+    }
+    touch(c); emit(); return { ok: true };
+  }
+  /* by: 'me' | 'jarvis'. Accepted and Rejected are always yours; Jarvis asks first above the deal limit. */
+  function setStatus(id, to, by = 'me', o = {}) {
+    to = norm(to); o = o || {};
+    const c = client(id); if (!c || ORDER[to] == null || (c.status === to && to !== 'followup')) return { ok: false };
     if (by === 'jarvis') {
-      if (to === 'won' || to === 'lost' || ORDER[to] > ORDER.negotiating) return { ok: false, reason: 'Jarvis can move a client up to Negotiating only.' };
-      if (c.value > S.settings.jarvis.askAbove && ORDER[to] >= ORDER.quoted) {
+      if (c.status === to) return { ok: false };
+      if (closed(to)) return { ok: false, reason: 'Only you can mark a client Accepted or Rejected.' };
+      if (closed(c.status)) return { ok: false, reason: `${c.name} is ${name(c.status)}. Only you can reopen it.` };
+      if (c.value > S.settings.jarvis.askAbove && to === 'followup') {
         S.approvals.push({ id: uid('p'), clientId: id, at: Date.now(), state: 'pending', by: 'jarvis', action: { type: 'status', to }, text: `Jarvis wants to move ${c.name} (${inrFull(c.value)}) to ${name(to)}.` });
         emit(); return { ok: false, pending: true };
       }
+    } else {
+      remember(c, o.token);
+      /* moving a client you spoke to counts as a call, once per client per day */
+      if (c.status !== to && spoke(to)) {
+        const x = S.calls.filter(x => x.clientId === id && x.at >= dayStart(o)).pop();
+        if (x) x.k = to; else S.calls.push({ clientId: id, at: Date.now(), k: to, f: c.status === 'followup' || openFus(id).length ? 1 : 0 });
+      }
     }
-    c.history.push({ at: Date.now(), from: c.status, to, by });
-    c.status = to; if (to === 'won') c.wonAt = Date.now(); touch(c);
-    log(id, by, 'status', `Status: ${name(c.history[c.history.length - 1].from)} → ${name(to)}.`);
-    if (to === 'won' || to === 'lost') S.followups.forEach(f => { if (f.clientId === id && !f.done && f.owner === 'jarvis') { f.done = true; f.doneAt = Date.now(); f.outcome = 'Closed: client marked ' + name(to); f.doneBy = 'me'; } });
-    emit(); return { ok: true };
+    move(c, to, by);
+    if (to === 'followup') { if (by !== 'jarvis' && 'due' in o) plan(c, o, by); }
+    else openFus(id).forEach(f => closeFu(f, 'Closed: moved to ' + name(to)));
+    touch(c); emit(); return { ok: true };
+  }
+  /* open clients that have a planned follow-up but are not in Follow up yet */
+  const strays = () => { const p = {}; S.followups.forEach(f => { if (!f.done) p[f.clientId] = 1; }); return S.clients.filter(c => p[c.id] && c.status !== 'followup' && !closed(c.status)); };
+  function adoptFollowups() {
+    const l = strays();
+    l.forEach(c => { c.history.push({ at: Date.now(), from: c.status, to: 'followup', by: 'me', auto: true }); c.status = 'followup'; });
+    S.undo = null; emit(); return { ok: true, n: l.length };
   }
   function deleteClient(id) {
     S.clients = S.clients.filter(c => c.id !== id);
     S.followups = S.followups.filter(f => f.clientId !== id);
     S.activity = S.activity.filter(a => a.clientId !== id);
     S.approvals = S.approvals.filter(a => a.clientId !== id);
+    S.calls = S.calls.filter(a => a.clientId !== id);
     emit();
   }
   /* Keeps Jarvis out of quiet hours: a Jarvis follow-up inside them moves to the next morning. */
@@ -143,6 +229,8 @@
     d.setHours(j.quietTo, 0, 0, 0); return d.getTime();
   }
   function addFollowup(d, silent) {
+    const c = client(d.clientId);
+    if (!c || closed(c.status)) return null;   // accepted and rejected clients are never followed up
     const owner = d.owner === 'jarvis' ? 'jarvis' : 'me';
     let due = +d.due || Date.now() + HOUR;
     const moved = owner === 'jarvis' && respectQuiet(due) !== due;
@@ -150,12 +238,15 @@
     const f = { id: d.id || uid('f'), clientId: d.clientId, due, channel: d.channel || 'Call', owner, note: d.note || '', done: false, doneAt: null, outcome: '', doneBy: null, createdAt: Date.now() };
     S.followups.push(f);
     log(d.clientId, d.by || 'me', 'followup', `${f.channel} planned for ${when(due)}${owner === 'jarvis' ? ', assigned to Jarvis' : ''}${moved ? ' (moved out of quiet hours)' : ''}.`);
+    if (c.status !== 'followup' && !(d.by === 'jarvis' && c.value > S.settings.jarvis.askAbove)) { move(c, 'followup', d.by || 'me'); touch(c); }
     if (!silent) emit();
     return f;
   }
-  function completeFollowup(id, outcome = '', by = 'me') {
+  function completeFollowup(id, outcome = '', by = 'me', o = {}) {
     const f = S.followups.find(x => x.id === id); if (!f || f.done) return;
     f.done = true; f.doneAt = Date.now(); f.outcome = outcome; f.doneBy = by;
+    if (by === 'me' && f.channel === 'Call' && client(f.clientId) && !S.calls.some(x => x.clientId === f.clientId && x.at >= dayStart(o)))
+      S.calls.push({ clientId: f.clientId, at: Date.now(), k: spoke(client(f.clientId).status) ? client(f.clientId).status : 'contacted', f: 1 });
     log(f.clientId, by, f.channel === 'Call' ? 'call' : 'message', `${f.channel} done${outcome ? ': ' + outcome : '.'}`);
     emit();
   }
@@ -171,7 +262,7 @@
     const a = S.approvals.find(x => x.id === approvalId); if (!a || a.state !== 'pending') return;
     a.state = yes ? 'approved' : 'declined'; a.decidedAt = Date.now();
     const c = client(a.clientId);
-    if (yes && c && a.action.type === 'status') { c.history.push({ at: Date.now(), from: c.status, to: a.action.to, by: 'jarvis' }); c.status = a.action.to; touch(c); }
+    if (yes && c && a.action.type === 'status') { move(c, norm(a.action.to), 'jarvis'); touch(c); }
     if (c) log(c.id, 'me', 'approval', `${yes ? 'Approved' : 'Declined'}: ${a.text}`);
     emit();
   }
@@ -189,12 +280,12 @@
     const t = Date.now(), out = [];
     S.approvals.filter(a => a.state === 'pending').forEach(a => { const c = client(a.clientId); if (c) out.push({ id: 'ap_' + a.id, kind: 'neg', tag: 'Needs you', at: a.at, clientId: c.id, approval: a.id, text: esc(a.text) }); });
     S.followups.filter(f => !f.done).forEach(f => {
-      const c = client(f.clientId); if (!c) return;
+      const c = client(f.clientId); if (!c || closed(c.status)) return;
       const who = f.owner === 'jarvis' ? ' Jarvis has it.' : '';
       if (f.due < t) out.push({ id: 'od_' + f.id, kind: 'neg', tag: 'Overdue', at: f.due, clientId: c.id, followup: f.id, text: `<b>${esc(c.name)}</b>: ${f.channel.toLowerCase()} was due ${rel(f.due)}.${who}` });
       else if (f.due - t < HOUR) out.push({ id: 'ds_' + f.id, kind: 'warn', tag: 'Due soon', at: f.due, clientId: c.id, followup: f.id, text: `<b>${esc(c.name)}</b>: ${f.channel.toLowerCase()} ${rel(f.due)}.${who}` });
     });
-    S.clients.filter(c => t - c.createdAt < DAY && c.status === 'new').forEach(c => out.push({ id: 'nl_' + c.id, kind: 'warn', tag: 'New lead', at: c.createdAt, clientId: c.id, text: `<b>${esc(c.name)}</b>, ${esc(c.category)}, ${inr(c.value)}. ${nextFollowup(c.id) ? 'First touch planned.' : 'No follow-up planned yet.'}` }));
+    S.clients.filter(c => t - c.createdAt < DAY && c.status === 'new').forEach(c => out.push({ id: 'nl_' + c.id, kind: 'warn', tag: 'New lead', at: c.createdAt, clientId: c.id, text: `<b>${esc(c.name)}</b>, ${esc(c.category)}, ${inr(c.value)}. Not called yet.` }));
     S.activity.filter(a => a.by === 'jarvis' && t - a.at < DAY && a.type !== 'created').forEach(a => { const c = client(a.clientId); if (c) out.push({ id: 'jv_' + a.id, kind: 'pos', tag: 'Jarvis', at: a.at, clientId: c.id, text: `<b>${esc(c.name)}</b>: ${esc(a.text)}` }); });
     const rank = { 'Needs you': 0, Overdue: 1, 'Due soon': 2, 'New lead': 3, Jarvis: 4 };
     return out.sort((a, b) => rank[a.tag] - rank[b.tag] || b.at - a.at).map(a => Object.assign(a, { read: !!S.read[a.id] }));
@@ -202,20 +293,20 @@
 
   /* ---------- numbers ---------- */
   function stats() {
-    const cs = S.clients, open = cs.filter(c => !['won', 'lost'].includes(c.status));
-    const won = cs.filter(c => c.status === 'won'), lost = cs.filter(c => c.status === 'lost');
-    const by = Object.fromEntries(STATUSES.map(s => [s.k, { n: 0, v: 0 }]));
-    cs.forEach(c => { by[c.status].n++; by[c.status].v += c.value; });
-    const today = S.followups.filter(f => sameDay(f.due, Date.now()) && client(f.clientId));
-    const m = new Date(); m.setDate(1); m.setHours(0, 0, 0, 0);
-    return {
-      total: cs.length, by, openN: open.length, openV: open.reduce((a, c) => a + c.value, 0),
-      wonV: won.reduce((a, c) => a + c.value, 0), wonMonthV: won.filter(c => (c.wonAt || 0) >= m.getTime()).reduce((a, c) => a + c.value, 0),
-      winRate: won.length + lost.length ? won.length / (won.length + lost.length) * 100 : 0,
-      today, todayDone: today.filter(f => f.done).length,
-      overdue: S.followups.filter(f => !f.done && f.due < Date.now() && client(f.clientId)).length,
-      newWeek: cs.filter(c => Date.now() - c.createdAt < 7 * DAY).length
-    };
+    const by = Object.fromEntries(STATUSES.map(s => [s.k, 0]));
+    S.clients.forEach(c => { by[c.status]++; });
+    const from = S.settings.statsFrom || 0, moves = Object.fromEntries(STATUSES.map(s => [s.k, 0]));
+    S.clients.forEach(c => c.history.forEach(h => { if (h.at >= from && !h.auto && h.to in moves) moves[h.to]++; }));
+    return { total: S.clients.length, by, moves, calls: S.calls.filter(x => x.at >= from).length };
+  }
+  /* Who to call now: follow-ups due today or earlier, then new, then not contacted. "No answer" goes to the end. */
+  function callQueue() {
+    const now = Date.now(), end = new Date().setHours(23, 59, 59, 999), next = {}, tried = {};
+    S.followups.forEach(f => { if (!f.done && (!next[f.clientId] || f.due < next[f.clientId].due)) next[f.clientId] = f; });
+    S.calls.forEach(x => { if (sameDay(x.at, now) && x.k === 'notcontacted') tried[x.clientId] = x.at; });
+    return S.clients.filter(c => !closed(c.status)).map(c => ({ c, f: next[c.id] || null }))
+      .filter(q => (q.f ? q.f.owner === 'me' && q.f.due <= end : q.c.status === 'new' || q.c.status === 'notcontacted'))
+      .sort((a, b) => (tried[a.c.id] || 0) - (tried[b.c.id] || 0) || (a.f ? 0 : 1) - (b.f ? 0 : 1) || (a.f ? a.f.due - b.f.due : ORDER[a.c.status] - ORDER[b.c.status] || b.c.createdAt - a.c.createdAt));
   }
 
   /* ---------- Jarvis bridge ----------
@@ -240,12 +331,12 @@
       if (!f.done) { f.done = true; f.doneAt = Date.now(); f.outcome = r.outcome || ''; f.doneBy = 'jarvis'; }
       log(f.clientId, 'jarvis', f.channel === 'Call' ? 'call' : 'message', r.summary || r.outcome || `${f.channel} done.`);
       if (r.status) { const s = setStatus(f.clientId, r.status, 'jarvis'); if (s.reason) res.skipped.push(s.reason); }
-      if (r.next && r.next.due && j.perms.followups) addFollowup({ clientId: f.clientId, due: Date.parse(r.next.due), channel: r.next.channel, note: r.next.note, owner: 'jarvis', by: 'jarvis' }, true);
+      if (r.next && r.next.due && j.perms.followups) { const nf = addFollowup({ clientId: f.clientId, due: Date.parse(r.next.due), channel: r.next.channel, note: r.next.note, owner: 'jarvis', by: 'jarvis' }, true); if (!nf) res.skipped.push(`${r.followupId}: client is closed, no new follow-up planned`); }
       res.results++;
     });
     (payload.leads || []).forEach(l => {
       if (!j.perms.leads) return res.skipped.push('Creating leads is switched off');
-      addClient(Object.assign({}, l, { status: 'new', source: l.source || 'Jarvis', by: 'jarvis' }), l.next ? { due: Date.parse(l.next.due), channel: l.next.channel, note: l.next.note, owner: 'jarvis' } : null);
+      addClient(Object.assign({}, l, { status: 'new', called: false, source: l.source || 'Jarvis', by: 'jarvis' }), l.next ? { due: Date.parse(l.next.due), channel: l.next.channel, note: l.next.note, owner: 'jarvis' } : null);
       res.leads++;
     });
     j.lastSync = Date.now();
@@ -268,7 +359,7 @@
       const name = str(r.name, 160); if (!name) { out.skipped++; return; }
       const ph = digits(r.phone);
       const dup = (ph.length >= 8 && byPhone[ph]) || byName[name.toLowerCase()];
-      const status = ORDER[r.status] != null ? r.status : 'new';
+      const status = ORDER[norm(r.status)] != null ? norm(r.status) : 'new';
       const created = Math.min(num(r.createdAt) || Date.now(), Date.now());
       const fields = { contact: str(r.contact, 120), phone: str(r.phone, 40), email: str(r.email, 160), category: str(r.category, 80), service: str(r.service, 80), source: str(r.source, 80) };
       if (dup) {
@@ -276,11 +367,11 @@
         Object.keys(fields).forEach(k => { if (fields[k]) dup[k] = fields[k]; });
         if (num(r.value)) dup.value = Math.round(num(r.value));
         if (r.notes) dup.notes = (dup.notes ? dup.notes + '\n' : '') + str(r.notes, 4000);
-        if (r.status && ORDER[r.status] != null && dup.status !== status) { dup.history.push({ at: Date.now(), from: dup.status, to: status, by: 'me' }); dup.status = status; }
+        if (r.status && ORDER[norm(r.status)] != null && dup.status !== status) { dup.history.push({ at: Date.now(), from: dup.status, to: status, by: 'me' }); dup.status = status; if (closed(status)) openFus(dup.id).forEach(f => closeFu(f, 'Closed: moved to ' + name(status))); }
         importExtras(dup, r); dup.updatedAt = Date.now(); out.updated++; return;
       }
       const c = Object.assign({ id: uid('c'), name, value: Math.round(num(r.value) || 0), status, createdAt: created,
-        updatedAt: Math.max(created, num(r.lastContactAt) || 0) || created, wonAt: status === 'won' ? (num(r.wonAt) || num(r.lastContactAt) || created) : null,
+        updatedAt: Math.max(created, num(r.lastContactAt) || 0) || created, wonAt: status === 'accepted' ? (num(r.wonAt) || num(r.lastContactAt) || created) : null,
         notes: str(r.notes, 4000), imported: true, history: [{ at: created, from: null, to: status, by: 'me' }] }, fields);
       if (!c.category) c.category = 'Other'; if (!c.service) c.service = 'Website'; if (!c.source) c.source = 'Imported';
       S.clients.push(c);
@@ -292,8 +383,10 @@
     function importExtras(c, r) {
       if (num(r.lastContactAt)) S.activity.push({ id: uid('a'), clientId: c.id, at: Math.min(num(r.lastContactAt), Date.now()), by: 'me', type: 'note', text: r.lastContactNote ? 'Last contact: ' + str(r.lastContactNote, 1000) : 'Last contact (from previous CRM).' });
       const n = r.next || {};
-      if (num(n.due) && !['won', 'lost'].includes(c.status))
+      if (num(n.due) && !closed(c.status)) {
+        if (c.status !== 'followup') { c.history.push({ at: Date.now(), from: c.status, to: 'followup', by: 'me', auto: true }); c.status = 'followup'; }
         S.followups.push({ id: uid('f'), clientId: c.id, due: num(n.due), channel: LISTS.channels.includes(n.channel) ? n.channel : 'Call', owner: n.owner === 'jarvis' ? 'jarvis' : 'me', note: str(n.note, 500), done: false, doneAt: null, outcome: '', doneBy: null, createdAt: Date.now() });
+      }
     }
     if (out.added || out.updated) emit();
     return out;
@@ -307,14 +400,14 @@
   const name = k => (STATUSES.find(s => s.k === k) || { n: k || '—' }).n;
 
   /* ---------- operations: the only way state changes. Same code runs in the browser and on the server. ---------- */
-  const OPS = { addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset, importClients };
+  const OPS = { logCall, undoLast, adoptFollowups, addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset, importClients };
   function applyOp(nm, args) {
     if (!Object.prototype.hasOwnProperty.call(OPS, nm)) throw new Error('Unknown operation ' + nm);
     return OPS[nm].apply(null, Array.isArray(args) ? args : []);
   }
 
   const Store = {
-    STATUSES, ORDER, LISTS, DAY, HOUR, esc, inr, inrFull, time, date, when, rel, sameDay, name,
+    STATUSES, ORDER, LISTS, closed, spoke, dial, strays, callQueue, callsToday, DAY, HOUR, esc, inr, inrFull, time, date, when, rel, sameDay, name,
     get state() { return S; }, on: f => (subs.add(f), () => subs.delete(f)),
     client, clients, followups, nextFollowup, activity, alerts, stats,
     jarvis: { queue: jarvisQueue }, exportAll, blank,
@@ -342,7 +435,7 @@
   }
   Object.keys(OPS).forEach(nm => { Store[nm] = wrap(nm); });
   Store.addClient = wrap('addClient', (a, c) => { const d = Object.assign({}, a[0], { id: c.id }); return [d, a[1] || null]; });
-  Store.addFollowup = wrap('addFollowup', (a, f) => [Object.assign({}, a[0], { id: f.id }), a[1]]);
+  Store.addFollowup = wrap('addFollowup', (a, f) => [f ? Object.assign({}, a[0], { id: f.id }) : a[0], a[1]]);
   Store.jarvis.apply = Store.jarvisApply;
 
   function pull(force) {

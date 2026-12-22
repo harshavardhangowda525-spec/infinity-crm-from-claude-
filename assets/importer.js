@@ -60,12 +60,12 @@
 
   /* status words from other CRMs → Pulse statuses */
   const STATUS_WORDS = [
-    ['won', ['won', 'win', 'closed won', 'closedwon', 'converted', 'customer', 'client', 'signed', 'paid', 'done', 'completed', 'active', 'live', 'delivered', 'success', 'booked', 'confirmed', 'onboarded']],
-    ['lost', ['lost', 'closed lost', 'closedlost', 'dead', 'junk', 'rejected', 'not interested', 'cancelled', 'canceled', 'dropped', 'disqualified', 'no response', 'unqualified', 'spam', 'invalid', 'archived']],
-    ['negotiating', ['negotiation', 'negotiating', 'negotiate', 'decision', 'decision making', 'commit', 'verbal', 'hot', 'final', 'closing', 'in discussion', 'discussion']],
-    ['quoted', ['quoted', 'quote', 'quotation', 'quotation sent', 'proposal', 'proposal sent', 'estimate', 'estimate sent', 'pricing sent', 'demo done']],
-    ['contacted', ['contacted', 'contact', 'in progress', 'working', 'follow up', 'followup', 'follow-up', 'attempted', 'called', 'qualified', 'interested', 'warm', 'meeting', 'demo', 'nurturing', 'open']],
-    ['new', ['new', 'lead', 'fresh', 'enquiry', 'inquiry', 'cold', 'not contacted', 'untouched', 'prospect', 'raw', '']]];
+    ['notcontacted', ['not contacted', 'no response', 'no answer', 'not answered', 'not reachable', 'untouched', 'attempted', 'to call']],
+    ['rejected', ['rejected', 'lost', 'closed lost', 'closedlost', 'dead', 'junk', 'not interested', 'cancelled', 'canceled', 'dropped', 'disqualified', 'unqualified', 'spam', 'invalid', 'archived']],
+    ['accepted', ['accepted', 'won', 'win', 'closed won', 'closedwon', 'converted', 'customer', 'client', 'signed', 'paid', 'done', 'completed', 'active', 'live', 'delivered', 'success', 'booked', 'confirmed', 'onboarded']],
+    ['followup', ['follow up', 'followup', 'follow-up', 'call back', 'callback', 'negotiation', 'negotiating', 'negotiate', 'decision', 'decision making', 'commit', 'verbal', 'hot', 'final', 'closing', 'in discussion', 'discussion', 'quoted', 'quote', 'quotation', 'quotation sent', 'proposal', 'proposal sent', 'estimate', 'estimate sent', 'pricing sent', 'demo done', 'interested', 'warm']],
+    ['contacted', ['contacted', 'contact', 'in progress', 'working', 'called', 'qualified', 'meeting', 'demo', 'nurturing', 'open']],
+    ['new', ['new', 'lead', 'fresh', 'enquiry', 'inquiry', 'cold', 'prospect', 'raw', '']]];
   function guessStatus(v) {
     const n = norm(v);
     for (const [k, w] of STATUS_WORDS) if (w.includes(n)) return k;
@@ -124,7 +124,7 @@
     drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
     drop.ondragleave = () => drop.classList.remove('over');
     drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) read(f); };
-    $('#tpl', d).onclick = e => { e.preventDefault(); download('pulse-import-template.csv', 'Business,Contact,Phone,Email,Category,Service,Value,Source,Status,Date added,Last contacted,Last contact note,Next follow-up,Next follow-up note,Notes\nCafé Bloom,Asha Menon,+91 97400 33127,asha@example.com,Food & café,Website,30000,Instagram,Quoted,12/10/2025,15/12/2025,Sent quote on WhatsApp,22/12/2025 11:00,Ask about menu photos,Wants online ordering\n'); };
+    $('#tpl', d).onclick = e => { e.preventDefault(); download('pulse-import-template.csv', 'Business,Contact,Phone,Email,Category,Service,Value,Source,Status,Date added,Last contacted,Last contact note,Next follow-up,Next follow-up note,Notes\nCafé Bloom,Asha Menon,+91 97400 33127,asha@example.com,Food & café,Website,30000,Instagram,Follow up,12/10/2025,15/12/2025,Sent quote on WhatsApp,22/12/2025 11:00,Ask about menu photos,Wants online ordering\n'); };
   }
   function drawer(html) { Shell.openRaw(html); return $('#drawer'); }
   function read(file) {
@@ -171,7 +171,7 @@
     const ex = new Set(S.clients().flatMap(c => [c.name.toLowerCase(), digits(c.phone).length >= 8 ? 'p' + digits(c.phone) : '']));
     const dups = ok.filter(r => ex.has(r.name.toLowerCase()) || (digits(r.phone).length >= 8 && ex.has('p' + digits(r.phone)))).length;
     const counts = {}; ok.forEach(r => counts[r.status] = (counts[r.status] || 0) + 1);
-    const dated = ok.filter(r => r.createdAt).length, nexts = ok.filter(r => r.next && !['won', 'lost'].includes(r.status)).length;
+    const dated = ok.filter(r => r.createdAt).length, nexts = ok.filter(r => r.next && !S.closed(r.status)).length;
     box.innerHTML = `
       <section class="card"><div class="ch"><div><h3>Match columns</h3><p>${esc(P.file)} · ${P.rows.length} rows · ${P.head.length} columns</p></div></div>
         <div class="f">${FIELDS.map(([k, l]) => `<div class="fl"><label>${l}${k === 'name' ? ' *' : ''}</label>${sel(k)}</div>`).join('')}</div>

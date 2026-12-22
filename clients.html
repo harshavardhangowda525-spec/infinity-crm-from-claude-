@@ -5,24 +5,18 @@
 </head><body>
 <div class="wrap">
 <header id="shell"></header>
-
-<div class="ph"><div class="head"><h1>Clients</h1><p id="sub"></p></div><div class="sp"></div>
+<div class="ph"><div class="head"><h1 id="ttl">Clients</h1><p id="sub"></p></div><div class="sp"></div>
   <button class="btn" id="importCsv">Import CSV</button><button class="btn" id="exportCsv">Export CSV</button></div>
-
-<div class="filters">
-  <div class="seg" id="segS" role="tablist" aria-label="Status"><span class="pill"></span></div>
-</div>
+<div class="strip" id="strip"></div>
+<section class="card banner" id="stray" hidden></section>
 <div class="filters">
   <input class="in search" id="q" type="search" placeholder="Search name, contact, phone…" aria-label="Search clients">
   <select class="in" id="fCat" aria-label="Category"></select>
   <select class="in" id="fSvc" aria-label="Service"></select>
-  <select class="in" id="fOwn" aria-label="Next follow-up owner"><option value="">Anyone’s follow-up</option><option value="me">My follow-ups</option><option value="jarvis">Jarvis’s follow-ups</option><option value="none">No follow-up planned</option><option value="overdue">Overdue</option></select>
+  <button class="btn" id="all"></button>
 </div>
-
-<section class="card">
-  <div class="ch"><div><h3 id="tTitle">All clients</h3><p>Click a row to open the client · click a header to sort</p></div><div class="lg" id="tSum"></div></div>
-  <div class="scroll"><table class="t" id="ctab"></table></div>
-</section>
+<div class="chips" id="when" style="margin-bottom:14px" hidden></div>
+<section class="card" id="list"></section>
 </div>
 
 <script src="/assets/store.js"></script>
@@ -30,58 +24,55 @@
 <script src="/assets/importer.js"></script>
 <script>
 (function(){
-const S=Store,$=s=>document.querySelector(s),esc=S.esc;
-const q=new URLSearchParams(location.search);
-const F={status:q.get('status')||'open',text:'',cat:'',svc:'',own:''},SORT={k:'next',d:1};
-const TABS=[['open','Open'],['all','All'],...S.STATUSES.map(s=>[s.k,s.n])];
+const S=Store,$=s=>document.querySelector(s),esc=S.esc,PAGE=100;
+const old={open:'all',won:'accepted',lost:'rejected',quoted:'followup',negotiating:'followup'};
+let st=new URLSearchParams(location.search).get('status')||'all';st=old[st]||st;if(st!=='all'&&S.ORDER[st]==null)st='all';
+const F={status:st,text:'',cat:'',svc:'',when:'all'};let show=PAGE;
 $('#fCat').innerHTML='<option value="">All categories</option>'+S.LISTS.categories.map(c=>`<option>${esc(c)}</option>`).join('');
 $('#fSvc').innerHTML='<option value="">All services</option>'+S.LISTS.services.map(c=>`<option>${esc(c)}</option>`).join('');
+const WHEN=[['all','All follow-ups',()=>true],['due','Today and overdue',f=>f&&f.due<Shell.midnight(1)],['tom','Tomorrow',f=>f&&f.due>=Shell.midnight(1)&&f.due<Shell.midnight(2)],['later','Later',f=>f&&f.due>=Shell.midnight(2)],['none','No date',f=>!f]];
 
-function pill(){const s=$('#segS'),o=s.querySelector('.on'),p=s.querySelector('.pill');if(o){p.style.left=o.offsetLeft+'px';p.style.width=o.offsetWidth+'px'}}
 function rows(){
- const now=Date.now(),t=F.text.toLowerCase();
- return S.clients().filter(c=>{
-  if(F.status==='open'&&['won','lost'].includes(c.status))return false;
-  if(!['open','all'].includes(F.status)&&c.status!==F.status)return false;
+ const t=F.text.toLowerCase(),num=t.replace(/\D/g,''),next={};
+ S.followups({done:false}).forEach(f=>{if(!next[f.clientId])next[f.clientId]=f});
+ const R=S.clients().filter(c=>{
+  c._n=S.closed(c.status)?null:next[c.id]||null;
+  if(F.status!=='all'&&c.status!==F.status)return false;
+  if(F.status==='followup'&&!WHEN.find(w=>w[0]===F.when)[2](c._n))return false;
   if(F.cat&&c.category!==F.cat)return false;
   if(F.svc&&c.service!==F.svc)return false;
-  const n=S.nextFollowup(c.id);c._n=n;
-  if(F.own==='me'&&(!n||n.owner!=='me'))return false;
-  if(F.own==='jarvis'&&(!n||n.owner!=='jarvis'))return false;
-  if(F.own==='none'&&n)return false;
-  if(F.own==='overdue'&&(!n||n.due>=now))return false;
-  if(t&&!(c.name+' '+c.contact+' '+c.phone+' '+c.notes).toLowerCase().includes(t))return false;
-  return true});
+  return !t||(c.name+' '+c.contact+' '+c.phone+' '+c.notes).toLowerCase().includes(t)||(num.length>3&&c.phone.replace(/\D/g,'').includes(num))});
+ const due=c=>c._n?c._n.due:Infinity,shut=c=>c.status==='rejected'?1:0;
+ return R.sort(F.status==='followup'?(a,b)=>due(a)===due(b)?0:due(a)-due(b):(a,b)=>shut(a)-shut(b)||b.updatedAt-a.updatedAt);
 }
-const COLS=[['name','Client'],['status','Status'],['category','Category'],['service','Service'],['value','Value',1],['next','Next follow-up'],['source','Source'],['updatedAt','Updated',1]];
-function val(c,k){if(k==='status')return S.ORDER[c.status];if(k==='next')return c._n?c._n.due:Infinity;return typeof c[k]==='string'?c[k].toLowerCase():c[k]}
 function render(){
- const counts=Object.fromEntries(S.STATUSES.map(s=>[s.k,0]));S.clients().forEach(c=>counts[c.status]++);
- const open=S.clients().filter(c=>!['won','lost'].includes(c.status)).length;
- $('#segS').innerHTML='<span class="pill"></span>'+TABS.map(([k,n])=>`<button role="tab" aria-selected="${F.status===k}" class="${F.status===k?'on':''}" data-s="${k}">${n} <span style="opacity:.6">${k==='all'?S.clients().length:k==='open'?open:counts[k]}</span></button>`).join('');
- requestAnimationFrame(pill);
- const R=rows().sort((a,b)=>{const x=val(a,SORT.k),y=val(b,SORT.k);return(x>y?1:x<y?-1:0)*SORT.d});
- const now=Date.now();
- $('#sub').textContent=`${S.clients().length} clients · ${open} open · ${S.inr(S.stats().openV)} in the pipeline`;
- $('#tTitle').textContent=(TABS.find(t=>t[0]===F.status)||['','All'])[1]+' clients';
- $('#tSum').innerHTML=`<span><b>${R.length}</b> shown</span><span><b>${S.inr(R.reduce((a,c)=>a+c.value,0))}</b> total</span>`;
- $('#ctab').innerHTML=`<thead><tr>${COLS.map(([k,h,r])=>`<th data-k="${k}" class="${r?'r':''} ${SORT.k===k?'on':''}" scope="col" aria-sort="${SORT.k===k?(SORT.d>0?'ascending':'descending'):'none'}">${h}<em>${SORT.k===k?(SORT.d>0?'↑':'↓'):''}</em></th>`).join('')}</tr></thead>
- <tbody>${R.length?R.map(c=>{const n=c._n;return `<tr data-id="${c.id}" tabindex="0"><td><b>${esc(c.name)}</b><small>${esc(c.contact)}${c.phone?' · '+esc(c.phone):''}</small></td><td>${Shell.stPill(c.status)}</td><td>${esc(c.category)}</td><td>${esc(c.service)}</td><td class="r num"><b>${S.inr(c.value)}</b></td>
-  <td>${n?`<span class="${n.due<now?'neg':''}" style="font-weight:650">${S.when(n.due)}</span> ${Shell.who(n.owner)}<small style="display:block">${n.channel}${n.note?' · '+esc(n.note.slice(0,38)):''}</small>`:'<span class="mut">None planned</span>'}</td>
-  <td>${esc(c.source)}</td><td class="r mut">${S.rel(c.updatedAt)}</td></tr>`}).join(''):`<tr><td colspan="8" class="empty">No clients match. <button class="lnk" style="color:var(--acc);font-weight:650" id="clr">Clear filters</button></td></tr>`}</tbody>`;
+ const by=S.stats().by,total=S.clients().length,R=rows(),fu=F.status==='followup';
+ $('#ttl').textContent=F.status==='all'?'Clients':fu?'Follow-ups':S.name(F.status)+' clients';
+ $('#sub').textContent=F.status==='all'?'Pick a status to see only those clients':fu?by.followup+' to call back, soonest first':'Showing '+by[F.status]+' of '+total+' clients';
+ $('#strip').innerHTML=S.STATUSES.map(s=>`<button class="kpi stc ${s.ki} ${F.status===s.k?'on':''}" aria-pressed="${F.status===s.k}" style="--d:${s.dot}" data-tab="${s.k}"><div class="k-l">${s.n}</div><div class="k-v num">${by[s.k]}</div><small>${s.d}</small></button>`).join('');
+ $('#all').textContent=(F.status==='all'?'All ':'Show all ')+total;$('#all').classList.toggle('pri',F.status==='all');
+ const x=S.strays().length;$('#stray').hidden=!(fu&&x);
+ if(fu&&x)$('#stray').innerHTML=`<span><b>${x} more ${x===1?'client has':'clients have'} a call-back planned from before</b>, but ${x===1?'is':'are'} still marked New or Contacted.</span><button class="btn pri" id="adopt">Move ${x===1?'it':'them'} to Follow up</button>`;
+ $('#when').hidden=!fu;
+ if(fu){const N=S.clients().filter(c=>c.status==='followup').map(c=>S.nextFollowup(c.id));$('#when').innerHTML=WHEN.map(w=>`<button class="${F.when===w[0]?'on':''}" data-when="${w[0]}">${w[1]} (${N.filter(w[2]).length})</button>`).join('')}
+ $('#list').innerHTML=(R.slice(0,show).map(c=>{const n=c._n,d=S.dial(c.phone);return `<div class="cl"><button class="nm" data-id="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.contact,c.service].filter(Boolean).join(' · '))}</small></button>${d?`<a class="num" href="tel:+${d}">${esc(c.phone)}</a>`:`<span class="num">${esc(c.phone||'No phone')}</span>`}<small class="${n&&n.due<Shell.midnight()?'neg':''}">${c.status==='rejected'?'Closed, no follow-up':n?'Follow up: '+(n.due<Shell.midnight()?'overdue, '+S.date(n.due):Shell.dayName(n.due))+(n.owner==='jarvis'?' (Jarvis)':''):c.status==='followup'?'Follow up, no date':['new','notcontacted'].includes(c.status)?'To call':'No follow-up'}</small><div class="pk">${S.STATUSES.map(s=>`<button class="${c.status===s.k?'on':''}" aria-pressed="${c.status===s.k}" style="--d:${s.dot}" data-set="${c.id}" data-k="${s.k}">${s.n}</button>`).join('')}</div></div>`}).join('')||'<p class="empty">No clients here</p>')
+  +(R.length>show?`<p class="empty"><button class="btn" id="moreB">Show more (${R.length-show} left)</button></p>`:'');
 }
+function tab(k){F.status=k;F.when='all';show=PAGE;const u=new URL(location);u.searchParams.set('status',k);history.replaceState(null,'',u);render()}
 document.addEventListener('click',e=>{
- const s=e.target.closest('#segS button');if(s){F.status=s.dataset.s;const u=new URL(location);u.searchParams.set('status',F.status);history.replaceState(null,'',u);render();return}
- const th=e.target.closest('#ctab th[data-k]');if(th){const k=th.dataset.k;if(SORT.k===k)SORT.d*=-1;else{SORT.k=k;SORT.d=k==='value'||k==='updatedAt'?-1:1}render();return}
- if(e.target.closest('#clr')){F.status='all';F.text=F.cat=F.svc=F.own='';$('#q').value=$('#fCat').value=$('#fSvc').value=$('#fOwn').value='';render();return}
- const tr=e.target.closest('#ctab tbody tr[data-id]');if(tr)Shell.openClient(tr.dataset.id);
+ if(e.target.closest('#shell,#drawer,#askM'))return;
+ const t=e.target.closest('[data-tab]');if(t){tab(t.dataset.tab);return}
+ if(e.target.closest('#all')){F.text=F.cat=F.svc='';$('#q').value=$('#fCat').value=$('#fSvc').value='';tab('all');return}
+ const w=e.target.closest('[data-when]');if(w){F.when=w.dataset.when;show=PAGE;render();return}
+ if(e.target.closest('#adopt')){const r=S.adoptFollowups();Shell.toast(r.n+' moved to Follow up');return}
+ if(e.target.closest('#moreB')){show+=PAGE;render();return}
+ const s=e.target.closest('[data-set]');if(s){Shell.setStatus(s.dataset.set,s.dataset.k);return}
+ const n=e.target.closest('.nm');if(n)Shell.openClient(n.dataset.id);
 });
-document.addEventListener('keydown',e=>{const tr=e.target.closest&&e.target.closest('#ctab tbody tr[data-id]');if(tr&&e.key==='Enter')Shell.openClient(tr.dataset.id);if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();$('#q').focus()}});
-$('#q').oninput=e=>{F.text=e.target.value;render()};
-$('#fCat').onchange=e=>{F.cat=e.target.value;render()};
-$('#fSvc').onchange=e=>{F.svc=e.target.value;render()};
-$('#fOwn').onchange=e=>{F.own=e.target.value;render()};
-addEventListener('resize',pill);
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();$('#q').focus()}});
+$('#q').oninput=e=>{F.text=e.target.value;show=PAGE;render()};
+$('#fCat').onchange=e=>{F.cat=e.target.value;show=PAGE;render()};
+$('#fSvc').onchange=e=>{F.svc=e.target.value;show=PAGE;render()};
 $('#importCsv').onclick=()=>Importer.open();
 if(new URLSearchParams(location.search).has('import'))(S.ready||Promise.resolve()).then(()=>Importer.open());
 $('#exportCsv').onclick=()=>{

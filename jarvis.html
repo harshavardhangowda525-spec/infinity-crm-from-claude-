@@ -37,7 +37,7 @@
       <div class="fl"><label for="lang">Language</label><select class="in" id="lang"><option>English</option><option>English + Kannada</option><option>English + Hindi</option><option>Kannada</option><option>Hindi</option></select></div>
       <div class="fl full"><label for="ask">Ask me before deals over (₹)</label><input class="in" id="ask" type="number" min="0" step="5000"></div>
     </div>
-    <p class="hint" style="margin-top:12px">A Jarvis follow-up that lands in quiet hours moves to the next morning. Moving a deal above the limit to Quoted or Negotiating waits for your approval in Alerts.</p>
+    <p class="hint" style="margin-top:12px">A Jarvis follow-up that lands in quiet hours moves to the next morning. Moving a client above the limit to Follow up waits for your approval in Alerts.</p>
   </section>
   <section class="card s7">
     <div class="ch"><div><h3>Queue</h3><p>Follow-ups assigned to Jarvis, oldest first</p></div><div class="lg" id="qSum"></div></div>
@@ -68,7 +68,7 @@
 { "results": [{ "followupId": "f3",
     "outcome": "Photos ready Monday",
     "summary": "Called Asha, 2m 40s…",
-    "status": "quoted",
+    "status": "followup",
     "next": { "due": "2026-12-22T11:00",
               "channel": "WhatsApp" } }],
   "leads": [{ "name": "…", "contact": "…",
@@ -99,7 +99,7 @@ const S=Store,$=s=>document.querySelector(s),esc=S.esc,J=()=>S.state.settings.ja
 const hours=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
 $('#qf').innerHTML=hours;$('#qt').innerHTML=hours;
 const PERMS=[['read','See clients and numbers','Jarvis can read names, phones and status'],['followups','Take assigned follow-ups','Calls and WhatsApps you hand to Jarvis'],['log','Log calls and messages','Outcomes and summaries go on the client'],['leads','Create new leads','From inbound calls and WhatsApp']];
-const LOCKED=[['Move status up to Negotiating','Won and Lost are always yours'],['Prices, discounts and invoices','Jarvis always asks you first']];
+const LOCKED=[['Move clients to Contacted or Follow up','Accepted and Rejected are always yours'],['Prices, discounts and invoices','Jarvis always asks you first']];
 function setSw(el,on){el.setAttribute('aria-checked',on?'true':'false')}
 
 function render(){
@@ -108,7 +108,7 @@ function render(){
  $('#linkSub').textContent=j.linked?(j.lastSync?'Last sync '+S.rel(j.lastSync):'Linked · not synced yet'):'Unlinked: Jarvis can’t act';
  if(document.activeElement!==$('#jnum'))$('#jnum').value=j.number||'';
  $('#lq').innerHTML=`<b>${q.length}</b> follow-ups waiting${q.filter(f=>f.due<now).length?`, <b>${q.filter(f=>f.due<now).length}</b> overdue`:''}`;
- const td=S.state.followups.filter(f=>f.done&&f.doneBy==='jarvis'&&S.sameDay(f.doneAt,now)).length;
+ const td=S.state.followups.filter(f=>f.done&&!f.closed&&f.doneBy==='jarvis'&&S.sameDay(f.doneAt,now)).length;
  $('#lt').innerHTML=`<b>${td}</b> done by Jarvis today`;
  const ap=S.state.approvals.filter(a=>a.state==='pending').length;
  $('#lw').innerHTML=ap?`<b>${ap}</b> action${ap>1?'s':''} waiting for your approval (bell, top right)`:'Nothing waiting for you';
