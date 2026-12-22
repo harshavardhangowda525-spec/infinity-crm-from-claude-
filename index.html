@@ -33,7 +33,7 @@ function render(){
 
  /* calls made today */
  const calls=S.callsToday(),fu=calls.filter(c=>c.f).length,one=calls.length-fu;
- $('#made').innerHTML=`<div class="n"><b>${calls.length}</b><div><strong>${calls.length===1?'call':'calls'} made today</strong><small>${one} first ${one===1?'call':'calls'}, ${fu} follow-up ${fu===1?'call':'calls'}</small></div></div><dl>${['notcontacted','contacted','accepted','rejected','followup'].map(k=>`<div style="--d:${Shell.dot(k)}"><dt>${k==='notcontacted'?'No answer':S.name(k)}</dt><dd>${calls.filter(c=>c.k===k).length}</dd></div>`).join('')}</dl>`;
+ $('#made').innerHTML=`<div class="n"><b>${calls.length}</b><div><strong>${calls.length===1?'call':'calls'} made today</strong><small>${one} first ${one===1?'call':'calls'}, ${fu} follow-up ${fu===1?'call':'calls'}</small><button class="fix" onclick="Shell.openCalls()">Fix or reset</button></div></div><dl>${['notcontacted','contacted','accepted','rejected','followup'].map(k=>`<div style="--d:${Shell.dot(k)}"><dt>${k==='notcontacted'?'No answer':S.name(k)}</dt><dd>${calls.filter(c=>c.k===k).length}</dd></div>`).join('')}</dl>`;
 
  /* who to call now */
  const q=Q[0];

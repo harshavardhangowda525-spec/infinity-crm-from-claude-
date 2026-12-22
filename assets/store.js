@@ -138,8 +138,17 @@
     touch(c); emit();
   }
   /* ---------- calls ----------
-     S.calls: one entry per call you made { clientId, at, k: result, f: 1 when it was a follow-up call }. */
-  const callsToday = () => S.calls.filter(x => sameDay(x.at, Date.now()));
+     S.calls: one entry per call you made { clientId, at, k: result, f: 1 when it was a follow-up call, off: 1 when you took it out of the count }. */
+  const callsToday = all => S.calls.filter(x => (all || !x.off) && sameDay(x.at, Date.now()));
+  /* list: [[clientId, at], …]. Takes calls out of the count, or puts them back. Clients don't change. */
+  function countCalls(list, on) {
+    if (!Array.isArray(list)) return;
+    list.forEach(([id, at]) => {   // the server's time for a call can differ slightly from the browser's
+      const x = S.calls.filter(x => x.clientId === id && !x.off !== !!on && Math.abs(x.at - at) < 60000).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
+      if (x) { if (on) delete x.off; else x.off = 1; }
+    });
+    S.undo = null; emit();
+  }
   /* the server runs in UTC, so "today" for a write comes from the browser (o.day = local midnight) */
   const dayStart = o => (o && +o.day) || new Date().setHours(0, 0, 0, 0);
   const openFus = id => S.followups.filter(f => f.clientId === id && !f.done);
@@ -198,7 +207,7 @@
       remember(c, o.token);
       /* moving a client you spoke to counts as a call, once per client per day */
       if (c.status !== to && spoke(to) && o.owner !== 'jarvis') {
-        const x = S.calls.filter(x => x.clientId === id && x.at >= dayStart(o)).pop();
+        const x = S.calls.filter(x => x.clientId === id && !x.off && x.at >= dayStart(o)).pop();
         if (x) x.k = to; else S.calls.push({ clientId: id, at: Date.now(), k: to, f: c.status === 'followup' || openFus(id).length ? 1 : 0 });
       }
     }
@@ -247,7 +256,7 @@
   function completeFollowup(id, outcome = '', by = 'me', o = {}) {
     const f = S.followups.find(x => x.id === id); if (!f || f.done) return;
     f.done = true; f.doneAt = Date.now(); f.outcome = outcome; f.doneBy = by;
-    if (by === 'me' && f.channel === 'Call' && client(f.clientId) && !S.calls.some(x => x.clientId === f.clientId && x.at >= dayStart(o)))
+    if (by === 'me' && f.channel === 'Call' && client(f.clientId) && !S.calls.some(x => x.clientId === f.clientId && !x.off && x.at >= dayStart(o)))
       S.calls.push({ clientId: f.clientId, at: Date.now(), k: spoke(client(f.clientId).status) ? client(f.clientId).status : 'contacted', f: 1 });
     log(f.clientId, by, f.channel === 'Call' ? 'call' : 'message', `${f.channel} done${outcome ? ': ' + outcome : '.'}`);
     emit();
@@ -301,7 +310,7 @@
     S.clients.forEach(c => { by[c.status]++; });
     const from = S.settings.statsFrom || 0, moves = Object.fromEntries(STATUSES.map(s => [s.k, 0]));
     S.clients.forEach(c => c.history.forEach(h => { if (h.at >= from && !h.auto && h.to in moves) moves[h.to]++; }));
-    return { total: S.clients.length, by, moves, calls: S.calls.filter(x => x.at >= from).length };
+    return { total: S.clients.length, by, moves, calls: S.calls.filter(x => !x.off && x.at >= from).length };
   }
   /* Who to call now: follow-ups due today or earlier, then new, then not contacted. "No answer" goes to the end. */
   function callQueue() {
@@ -415,7 +424,7 @@
   const name = k => (STATUSES.find(s => s.k === k) || { n: k || '—' }).n;
 
   /* ---------- operations: the only way state changes. Same code runs in the browser and on the server. ---------- */
-  const OPS = { logCall, undoLast, adoptFollowups, addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset, importClients };
+  const OPS = { logCall, undoLast, countCalls, adoptFollowups, addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset, importClients };
   function applyOp(nm, args) {
     if (!Object.prototype.hasOwnProperty.call(OPS, nm)) throw new Error('Unknown operation ' + nm);
     return OPS[nm].apply(null, Array.isArray(args) ? args : []);

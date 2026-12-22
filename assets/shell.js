@@ -53,13 +53,37 @@
     if (to === 'followup') ask(c, go, how); else go();
   }
 
+  /* ---------- today's calls: remove a wrong one, or reset the count ---------- */
+  function openCalls() {
+    if ($('#callsM')) return;
+    document.body.insertAdjacentHTML('beforeend', '<div class="askw" id="callsM"><div class="modal" role="dialog" aria-modal="true" aria-label="Calls today" tabindex="-1"></div></div>');
+    const m = $('#callsM'), box = m.firstChild, back = document.activeElement;
+    const paint = () => {
+      const all = S.callsToday(true).sort((a, b) => b.at - a.at), n = all.filter(x => !x.off).length, off = all.length - n, top = box.scrollTop;
+      box.innerHTML = `<h2>Calls today: ${n}</h2><p class="hint">Removing a call only changes the count. The client’s status stays the same.</p>
+        <ul class="calls">${all.map(x => { const c = S.client(x.clientId); return `<li class="${x.off ? 'off' : ''}"><span><b>${esc(c ? c.name : 'Deleted client')}</b><small>${S.time(x.at)} · ${x.k === 'notcontacted' ? 'No answer' : S.name(x.k)}${x.off ? ' · not counted' : ''}</small></span><button class="mini" data-cnt="${esc(x.clientId)}" data-at="${x.at}" data-on="${x.off ? 1 : ''}">${x.off ? 'Count it' : 'Remove'}</button></li>`; }).join('') || '<li>No calls counted yet today</li>'}</ul>
+        <div class="btns" style="flex-wrap:wrap"><button class="btn pri" data-shut>Done</button>${n ? '<button class="btn" data-all="">Reset to 0</button>' : ''}${off ? '<button class="btn" data-all="1">Put all back</button>' : ''}</div>`;
+      box.scrollTop = top;
+    };
+    const stop = S.on(paint), shut = () => { stop(); m.remove(); removeEventListener('keydown', key); const b = $('#callsBtn'); if (back && back.isConnected) back.focus(); else if (b) b.focus(); };
+    const key = e => { if (e.key === 'Escape') shut(); };
+    addEventListener('keydown', key); paint(); box.focus();
+    m.onclick = e => {
+      const c = e.target.closest('[data-cnt]'), a = e.target.closest('[data-all]');
+      if (c) S.countCalls([[c.dataset.cnt, +c.dataset.at]], !!c.dataset.on);
+      else if (a) { const on = !!a.dataset.all; S.countCalls(S.callsToday(true).filter(x => !!x.off === on).map(x => [x.clientId, x.at]), on); }
+      else if (e.target === m || e.target.closest('[data-shut]')) { shut(); return; } else return;
+      box.focus();
+    };
+  }
+
   /* ---------- header ---------- */
   function header() {
     const j = S.state.settings.jarvis;
     return `<a class="brand" href="/"><i>◆</i>Pulse</a>
       <nav class="nav" aria-label="Main">${PAGES.map(p => `<a href="${p[2]}" class="${p[0] === page ? 'on' : ''}" ${p[0] === page ? 'aria-current="page"' : ''}>${p[1]}</a>`).join('')}</nav>
       <div class="sp"></div>
-      <a class="cchip" href="/" title="Calls you made today">Calls today <b>${S.callsToday().length}</b></a>
+      <button class="cchip" id="callsBtn" aria-haspopup="dialog" title="See, fix or reset today’s calls">Calls today <b>${S.callsToday().length}</b></button>
       <a class="jchip ${j.linked ? '' : 'off'}" href="/jarvis" title="Jarvis link settings"><i></i>${j.linked ? 'Jarvis linked' : 'Jarvis off'}</a>
       <div class="bellw"><button class="bell" id="bell" aria-label="Alerts" aria-expanded="false" aria-controls="panel">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span id="bellN"></span></button>
@@ -78,6 +102,7 @@
   }
   function wireHeader() {
     $('#addBtn').onclick = () => openAdd();
+    $('#callsBtn').onclick = openCalls;
     const b = $('#bell'), p = $('#panel');
     b.onclick = e => { e.stopPropagation(); const on = !p.classList.contains('on'); p.classList.toggle('on', on); b.setAttribute('aria-expanded', on); };
     p.addEventListener('click', e => {
@@ -253,5 +278,5 @@
     if (q.get('id')) (S.ready || Promise.resolve()).then(() => openClient(q.get('id')));
     if (q.get('add') != null) openAdd();
   }
-  window.Shell = { setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
+  window.Shell = { openCalls, setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
 })();

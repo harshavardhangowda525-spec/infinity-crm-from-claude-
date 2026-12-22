@@ -194,3 +194,5 @@ button:focus-visible,.in:focus-visible,a:focus-visible{outline:3px solid var(--a
 .jv{display:block;margin-top:4px;color:var(--acc);font-weight:650;font-size:12.5px;padding:4px 0}
 .chips button:disabled{opacity:.45;cursor:not-allowed}
 .modal{max-height:calc(100vh - 32px);overflow:auto}
+.made .fix{color:#d4ff58;font-weight:650;font-size:13px;padding:6px 0;text-decoration:underline;text-underline-offset:3px}
+.calls{list-style:none;margin:14px 0 0;padding:0;max-height:46vh;overflow:auto}.calls li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid rgba(21,19,46,.1)}.calls span{min-width:0;overflow-wrap:anywhere}.calls small{display:block;color:var(--mut,#6b6990)}.calls .off b{text-decoration:line-through;opacity:.6}.calls .mini{flex:none;height:36px;background:#fff}.calls .mini:hover{background:#15132e}.modal:focus{outline:none}
