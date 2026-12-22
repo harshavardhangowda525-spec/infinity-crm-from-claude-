@@ -196,3 +196,8 @@ button:focus-visible,.in:focus-visible,a:focus-visible{outline:3px solid var(--a
 .modal{max-height:calc(100vh - 32px);overflow:auto}
 .made .fix{color:#d4ff58;font-weight:650;font-size:13px;padding:6px 0;text-decoration:underline;text-underline-offset:3px}
 .calls{list-style:none;margin:14px 0 0;padding:0;max-height:46vh;overflow:auto}.calls li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid rgba(21,19,46,.1)}.calls span{min-width:0;overflow-wrap:anywhere}.calls small{display:block;color:var(--mut,#6b6990)}.calls .off b{text-decoration:line-through;opacity:.6}.calls .mini{flex:none;height:36px;background:#fff}.calls .mini:hover{background:#15132e}.modal:focus{outline:none}
+#callB{display:flex;flex-direction:column;gap:16px}
+.qt{display:flex;gap:6px;flex-wrap:wrap}.qt button{min-height:40px;padding:0 15px;border-radius:99px;background:rgba(255,255,255,.5);font-weight:650;color:#1b2300}.qt button[aria-pressed=true]{background:#15132e;color:#fff}.qt button b{margin-left:4px}
+.lh{display:flex;justify-content:space-between;margin-bottom:6px}.lh a{font-weight:650}
+.ll{list-style:none;margin:0;padding:0}.ll li{display:flex;align-items:center;gap:10px;border-top:1px solid rgba(27,35,0,.16)}.ll button{flex:1;min-width:0;text-align:left;padding:9px 0;overflow-wrap:anywhere}.ll button:hover b{text-decoration:underline}.ll small{display:block;color:#3a4a00}.ll .mini{display:inline-flex;align-items:center;height:36px;background:#fff}.ll .mini:hover{background:#15132e}
+.qa{border-top:1px solid rgba(27,35,0,.16);padding-top:14px}.qa label{display:block;font-weight:700;margin-bottom:8px}.qa .in{flex:1;min-width:110px;width:auto;background-color:#fff}

@@ -8,7 +8,12 @@
 <div class="ph"><div class="head"><h1>Today’s calls</h1><p id="sub"></p></div><div class="sp"></div><a class="btn pri" id="importCta" href="/clients?import" hidden>Import clients from your old CRM</a></div>
 <section class="card made" id="made"></section>
 <div class="grid g12 top2">
-  <section class="card s7 call" id="call"></section>
+  <section class="card s7 call" id="call">
+    <div class="qt" id="qtabs" role="group" aria-label="Who to call"></div>
+    <div id="callB"></div>
+    <form class="qa" id="qa"><label for="qa-n">Add a new lead</label><div class="row"><input class="in" id="qa-n" placeholder="Name" maxlength="120" autocomplete="off"><input class="in" id="qa-p" type="tel" placeholder="Phone" aria-label="Phone" maxlength="40" autocomplete="off"><button class="btn pri">Add</button></div></form>
+    <div id="leads"></div>
+  </section>
   <section class="card s5"><div class="ch"><div><h3>Follow-ups</h3><p>Only clients you marked Follow up</p></div><a class="mini lnkb" href="/clients?status=followup" id="seeAll"></a></div><ul class="tl fl2" id="fus"></ul></section>
 </div>
 <div class="strip" id="strip"></div>
@@ -24,7 +29,13 @@
 (function(){
 const S=Store,$=s=>document.querySelector(s),esc=S.esc,LANE=40;
 let skip=[];   // "Skip for now", until the page is reloaded
-const queue=()=>S.callQueue().map((q,i)=>[skip.indexOf(q.c.id),i,q]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
+let pick=null;   // a lead chosen from the list, shown first until it has a result
+let tab=null;try{tab=localStorage.getItem('pulse.calltab')}catch(e){}
+const order=l=>l.map((q,i)=>[q.c.id===pick?-2:skip.indexOf(q.c.id),i,q]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
+const queue=()=>order(S.callQueue());
+/* every client marked New: newest first, then call-backs that are due, then those planned for later or with Jarvis */
+const newLeads=()=>{const now=S.callQueue().filter(q=>q.c.status==='new').sort((a,b)=>(a.f?1:0)-(b.f?1:0)),ids=new Set(now.map(q=>q.c.id));
+ return order(now.concat(S.clients().filter(c=>c.status==='new'&&!ids.has(c.id)).map(c=>({c,f:S.nextFollowup(c.id),later:1})).sort((a,b)=>(a.f?a.f.due:0)-(b.f?b.f.due:0))))};
 
 function render(){
  const st=S.stats(),Q=queue(),now=Date.now();
@@ -36,13 +47,17 @@ function render(){
  $('#made').innerHTML=`<div class="n"><b>${calls.length}</b><div><strong>${calls.length===1?'call':'calls'} made today</strong><small>${one} first ${one===1?'call':'calls'}, ${fu} follow-up ${fu===1?'call':'calls'}</small><button class="fix" onclick="Shell.openCalls()">Fix or reset</button></div></div><dl>${['notcontacted','contacted','accepted','rejected','followup'].map(k=>`<div style="--d:${Shell.dot(k)}"><dt>${k==='notcontacted'?'No answer':S.name(k)}</dt><dd>${calls.filter(c=>c.k===k).length}</dd></div>`).join('')}</dl>`;
 
  /* who to call now */
- const q=Q[0];
+ const N=newLeads(),isNew=tab?tab==='new':N.length>0,L=isNew?N:Q,q=L[0];
+ $('#qtabs').innerHTML=[['new','New leads',N.length],['all','Everyone to call',Q.length]].map(t=>`<button data-qt="${t[0]}" aria-pressed="${(t[0]==='new')===isNew}">${t[1]} <b>${t[2]}</b></button>`).join('');
  if(q){const c=q.c,d=S.dial(c.phone),info=[c.contact,c.service].filter(Boolean).join(' · '),note=(q.f&&q.f.note)||c.notes||'';
-  $('#call').innerHTML=`<div><p>${q.f?'Follow-up due '+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):c.status==='new'?'New client':'Next to call'}</p><h2>${esc(c.name)}</h2><p>${esc(info)}</p>${note?`<p style="margin-top:8px">${esc(note.length>160?note.slice(0,160)+'…':note)}</p>`:''}</div>
+  $('#callB').innerHTML=`<div><p>${q.later&&q.f?(q.f.owner==='jarvis'?'New lead, with Jarvis for ':'New lead, planned for ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):q.f?(c.status==='new'?'New lead, call-back due ':'Follow-up due ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):c.status==='new'?'New lead':'Next to call'}</p><h2>${esc(c.name)}</h2><p>${esc(info)}</p>${note?`<p style="margin-top:8px">${esc(note.length>160?note.slice(0,160)+'…':note)}</p>`:''}</div>
   <div class="ph0">${esc(c.phone||'No phone saved')}</div>
   <div class="row">${d?`<a class="btn pri" href="tel:+${d}">Call</a><a class="btn w" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn w" data-skip="${c.id}">Skip for now</button><button class="btn w" data-give="${c.id}">Give to Jarvis</button><button class="btn w" data-c="${c.id}">Open client</button></div>
   <div><p style="margin-bottom:8px">How did it go? One tap saves it and brings up the next client.</p><div class="out">${[['noanswer','No answer','notcontacted'],...['contacted','accepted','rejected','followup'].map(k=>[k,S.name(k),k])].map(o=>`<button style="--d:${Shell.dot(o[2])}" data-res="${o[0]}" data-id="${c.id}">${o[1]}</button>`).join('')}</div></div>`}
- else $('#call').innerHTML='<div><h2>All calls done</h2><p>Add a client to keep going.</p></div>';
+ else $('#callB').innerHTML=isNew?'<div><h2>No new leads left</h2><p>Add one below, or <a href="/clients?import">import a file</a>.</p></div>':'<div><h2>All calls done</h2><p>Add a lead below to keep going.</p></div>';
+ const more=isNew?L.slice(1,6):[];
+ $('#leads').innerHTML=more.length?`<div class="lh"><b>More new leads</b><a href="/clients?status=new">See all ${N.length}</a></div><ul class="ll">${more.map(({c,f,later})=>`<li><button data-pick="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.phone||'No phone',later&&f?(f.owner==='jarvis'?'with Jarvis':Shell.dayName(f.due)):''].filter(Boolean).join(' · '))}</small></button>${S.dial(c.phone)?`<a class="mini" href="tel:+${S.dial(c.phone)}" data-pick="${c.id}" aria-label="Call ${esc(c.name)}">Call</a>`:''}</li>`).join('')}</ul>`:'';
+
 
  /* follow-ups */
  const F=S.clients().filter(c=>c.status==='followup').map(c=>[c,S.nextFollowup(c.id)]).sort((a,b)=>(a[1]?a[1].due:Infinity)-(b[1]?b[1].due:Infinity)||0);
@@ -60,14 +75,24 @@ function render(){
 
 document.addEventListener('click',e=>{
  if(e.target.closest('#shell,#drawer,#askM'))return;
- const res=e.target.closest('[data-res]');if(res){Shell.setStatus(res.dataset.id,res.dataset.res,true);return}
- const sk=e.target.closest('[data-skip]');if(sk){skip=skip.filter(i=>i!==sk.dataset.skip).concat(sk.dataset.skip);render();return}
+ const res=e.target.closest('[data-res]');if(res){pick=null;Shell.setStatus(res.dataset.id,res.dataset.res,true);return}
+ const sk=e.target.closest('[data-skip]');if(sk){pick=null;skip=skip.filter(i=>i!==sk.dataset.skip).concat(sk.dataset.skip);render();return}
+ const qt=e.target.closest('[data-qt]');if(qt){tab=qt.dataset.qt;pick=null;try{localStorage.setItem('pulse.calltab',tab)}catch(e){}render();return}
+ const pk=e.target.closest('[data-pick]');if(pk){pick=pk.dataset.pick;setTimeout(()=>{render();$('#call').scrollIntoView({block:'nearest'})});return}
  const dt=e.target.closest('[data-date]');if(dt){Shell.setStatus(dt.dataset.date,'followup');return}
  const gv=e.target.closest('[data-give]');if(gv){Shell.setStatus(gv.dataset.give,'followup',false,'jarvis');return}
  const tk=e.target.closest('[data-take]');if(tk){Shell.takeOver(tk.dataset.take);return}
  const c=e.target.closest('[data-c]');if(c){Shell.openClient(c.dataset.c);return}
  const d=e.target.closest('.dc');if(d)Shell.openClient(d.dataset.id);
 });
+/* add a lead without leaving the page; the client on screen stays put */
+$('#qa').onsubmit=e=>{e.preventDefault();const n=$('#qa-n'),p=$('#qa-p'),phone=p.value.trim(),name=n.value.trim()||phone;
+ if(!name){n.focus();return}
+ if(phone&&!S.dial(phone)){Shell.toast('Check the phone number');p.focus();return}
+ const had=S.dupFinder().find(name,phone);
+ if(had){Shell.toast(`Already saved as ${had.name}, ${S.name(had.status)}`);Shell.openClient(had.id);return}
+ const on=$('#callB [data-res]');if(on)pick=on.dataset.id;
+ S.addClient({name,phone,status:'new',source:'Cold outreach'});n.value=p.value='';n.focus();render();Shell.toast(`${name} added to New leads`)};
 /* drag & drop on the board */
 let dragId=null;
 document.addEventListener('dragstart',e=>{const d=e.target.closest('.dc');if(!d)return;dragId=d.dataset.id;d.classList.add('drag');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragId)});
