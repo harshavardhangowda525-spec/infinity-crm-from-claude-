@@ -6,7 +6,7 @@
 <div class="wrap">
 <header id="shell"></header>
 <div class="ph"><div class="head"><h1 id="ttl">Clients</h1><p id="sub"></p></div><div class="sp"></div>
-  <button class="btn" id="importCsv">Import CSV</button><button class="btn" id="exportCsv">Export CSV</button></div>
+  <button class="btn" id="importCsv">Import leads</button><button class="btn" id="exportCsv">Export CSV</button></div>
 <div class="strip" id="strip"></div>
 <section class="card banner" id="stray" hidden></section>
 <div class="filters">
@@ -21,6 +21,7 @@
 
 <script src="/assets/store.js"></script>
 <script src="/assets/shell.js"></script>
+<script src="/assets/leadfile.js"></script>
 <script src="/assets/importer.js"></script>
 <script>
 (function(){
@@ -55,7 +56,7 @@ function render(){
  if(fu&&x)$('#stray').innerHTML=`<span><b>${x} more ${x===1?'client has':'clients have'} a call-back planned from before</b>, but ${x===1?'is':'are'} still marked New or Contacted.</span><button class="btn pri" id="adopt">Move ${x===1?'it':'them'} to Follow up</button>`;
  $('#when').hidden=!fu;
  if(fu){const N=S.clients().filter(c=>c.status==='followup').map(c=>S.nextFollowup(c.id));$('#when').innerHTML=WHEN.map(w=>`<button class="${F.when===w[0]?'on':''}" data-when="${w[0]}">${w[1]} (${N.filter(w[2]).length})</button>`).join('')}
- $('#list').innerHTML=(R.slice(0,show).map(c=>{const n=c._n,d=S.dial(c.phone);return `<div class="cl"><button class="nm" data-id="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.contact,c.service].filter(Boolean).join(' · '))}</small></button>${d?`<a class="num" href="tel:+${d}">${esc(c.phone)}</a>`:`<span class="num">${esc(c.phone||'No phone')}</span>`}<small class="${n&&n.due<Shell.midnight()?'neg':''}">${c.status==='rejected'?'Closed, no follow-up':n?'Follow up: '+(n.due<Shell.midnight()?'overdue, '+S.date(n.due):Shell.dayName(n.due))+(n.owner==='jarvis'?' (Jarvis)':''):c.status==='followup'?'Follow up, no date':['new','notcontacted'].includes(c.status)?'To call':'No follow-up'}</small><div class="pk">${S.STATUSES.map(s=>`<button class="${c.status===s.k?'on':''}" aria-pressed="${c.status===s.k}" style="--d:${s.dot}" data-set="${c.id}" data-k="${s.k}">${s.n}</button>`).join('')}</div></div>`}).join('')||'<p class="empty">No clients here</p>')
+ $('#list').innerHTML=(R.slice(0,show).map(c=>{const n=c._n,d=S.dial(c.phone);return `<div class="cl"><button class="nm" data-id="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.contact,c.service].filter(Boolean).join(' · '))}</small></button>${d?`<a class="num" href="tel:+${d}">${esc(c.phone)}</a>`:`<span class="num">${esc(c.phone||'No phone')}</span>`}<small class="${n&&n.due<Shell.midnight()?'neg':''}">${c.status==='rejected'?'Closed, no follow-up':n?'Follow up: '+(n.due<Shell.midnight()?'overdue, '+S.date(n.due):Shell.dayName(n.due))+(n.owner==='jarvis'?`, Jarvis ${n.channel==='Email'?'emails':'messages'}`:''):c.status==='followup'?'Follow up, no date':['new','notcontacted'].includes(c.status)?'To call':'No follow-up'}${c.status==='followup'?`<button class="jv" ${n&&n.owner==='jarvis'?`data-take="${n.id}">Take over`:`data-give="${c.id}">Give to Jarvis`}</button>`:''}</small><div class="pk">${S.STATUSES.map(s=>`<button class="${c.status===s.k?'on':''}" aria-pressed="${c.status===s.k}" style="--d:${s.dot}" data-set="${c.id}" data-k="${s.k}">${s.n}</button>`).join('')}</div></div>`}).join('')||'<p class="empty">No clients here</p>')
   +(R.length>show?`<p class="empty"><button class="btn" id="moreB">Show more (${R.length-show} left)</button></p>`:'');
 }
 function tab(k){F.status=k;F.when='all';show=PAGE;const u=new URL(location);u.searchParams.set('status',k);history.replaceState(null,'',u);render()}
@@ -66,6 +67,8 @@ document.addEventListener('click',e=>{
  const w=e.target.closest('[data-when]');if(w){F.when=w.dataset.when;show=PAGE;render();return}
  if(e.target.closest('#adopt')){const r=S.adoptFollowups();Shell.toast(r.n+' moved to Follow up');return}
  if(e.target.closest('#moreB')){show+=PAGE;render();return}
+ const tk=e.target.closest('[data-take]');if(tk){Shell.takeOver(tk.dataset.take);return}
+ const gv=e.target.closest('[data-give]');if(gv){Shell.setStatus(gv.dataset.give,'followup',false,'jarvis');return}
  const s=e.target.closest('[data-set]');if(s){Shell.setStatus(s.dataset.set,s.dataset.k);return}
  const n=e.target.closest('.nm');if(n)Shell.openClient(n.dataset.id);
 });

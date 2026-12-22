@@ -10,7 +10,7 @@ A day-to-day CRM for Infinity Web & Apps. It's built on the Pulse Bento design a
   - Follow-ups, status cards and a drag-and-drop board
 - **Clients** (`clients.html`)
   - Status filters (Follow up also filters by date), search, one-tap status changes
-  - CSV import and export
+  - Import leads from Excel, CSV, JSON or a pasted list; CSV export
 - **Analytics** (`analytics.html`): company valuation against its target, and calls and status changes counted from `settings.statsFrom`
 - **Jarvis** (`jarvis.html`)
   - Link and number
@@ -51,6 +51,7 @@ See [docs/JARVIS_API.md](docs/JARVIS_API.md).
 - `assets/crm.css`: CRM components
 - `assets/store.js`: data, alerts and Jarvis rules (shared by browser and server)
 - `api/`: sign-in, state, operations, Jarvis endpoints
+- `assets/leadfile.js`, `assets/importer.js`: lead file reading, and the import screen
 - `assets/shell.js`: header, bell, drawers and notifications
 
 ## Statuses

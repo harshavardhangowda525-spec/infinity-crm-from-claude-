@@ -191,3 +191,6 @@ button:focus-visible,.in:focus-visible,a:focus-visible{outline:3px solid var(--a
 .kpi.stc{display:block}.stc small{font-size:12.5px}.call a.btn{text-decoration:none}
 .n-tx{min-width:0;overflow-wrap:anywhere}
 @media(max-width:640px){.shell .brand{font-size:0;gap:0}}
+.jv{display:block;margin-top:4px;color:var(--acc);font-weight:650;font-size:12.5px;padding:4px 0}
+.chips button:disabled{opacity:.45;cursor:not-allowed}
+.modal{max-height:calc(100vh - 32px);overflow:auto}

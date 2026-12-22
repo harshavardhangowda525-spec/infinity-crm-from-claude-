@@ -40,14 +40,14 @@ function render(){
  if(q){const c=q.c,d=S.dial(c.phone),info=[c.contact,c.service].filter(Boolean).join(' · '),note=(q.f&&q.f.note)||c.notes||'';
   $('#call').innerHTML=`<div><p>${q.f?'Follow-up due '+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):c.status==='new'?'New client':'Next to call'}</p><h2>${esc(c.name)}</h2><p>${esc(info)}</p>${note?`<p style="margin-top:8px">${esc(note.length>160?note.slice(0,160)+'…':note)}</p>`:''}</div>
   <div class="ph0">${esc(c.phone||'No phone saved')}</div>
-  <div class="row">${d?`<a class="btn pri" href="tel:+${d}">Call</a><a class="btn w" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn w" data-skip="${c.id}">Skip for now</button><button class="btn w" data-c="${c.id}">Open client</button></div>
+  <div class="row">${d?`<a class="btn pri" href="tel:+${d}">Call</a><a class="btn w" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn w" data-skip="${c.id}">Skip for now</button><button class="btn w" data-give="${c.id}">Give to Jarvis</button><button class="btn w" data-c="${c.id}">Open client</button></div>
   <div><p style="margin-bottom:8px">How did it go? One tap saves it and brings up the next client.</p><div class="out">${[['noanswer','No answer','notcontacted'],...['contacted','accepted','rejected','followup'].map(k=>[k,S.name(k),k])].map(o=>`<button style="--d:${Shell.dot(o[2])}" data-res="${o[0]}" data-id="${c.id}">${o[1]}</button>`).join('')}</div></div>`}
  else $('#call').innerHTML='<div><h2>All calls done</h2><p>Add a client to keep going.</p></div>';
 
  /* follow-ups */
  const F=S.clients().filter(c=>c.status==='followup').map(c=>[c,S.nextFollowup(c.id)]).sort((a,b)=>(a[1]?a[1].due:Infinity)-(b[1]?b[1].due:Infinity)||0);
  $('#seeAll').textContent='See all '+F.length;
- $('#fus').innerHTML=F.slice(0,6).map(([c,f])=>`<li><span class="tm ${f&&f.due<Shell.midnight()?'neg':''}">${f?Shell.dayName(f.due):'No date'}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${esc(c.phone)}${f&&f.owner==='jarvis'?' · with Jarvis':''}</small></span><button class="mini" data-date="${c.id}">Change date</button></li>`).join('')||'<li class="empty" style="display:block">No one to follow up</li>';
+ $('#fus').innerHTML=F.slice(0,6).map(([c,f])=>`<li><span class="tm ${f&&f.due<Shell.midnight()?'neg':''}">${f?Shell.dayName(f.due):'No date'}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${esc(c.phone)}${f&&f.owner==='jarvis'?' · with Jarvis':''}</small></span>${f&&f.owner==='jarvis'?`<button class="mini" data-take="${f.id}">Take over</button>`:`<button class="mini" data-date="${c.id}">Change</button>`}</li>`).join('')||'<li class="empty" style="display:block">No one to follow up</li>';
 
  $('#strip').innerHTML=S.STATUSES.map(s=>`<a class="kpi stc ${s.ki}" style="--d:${s.dot}" href="/clients?status=${s.k}"><div class="k-l">${s.n}</div><div class="k-v num">${st.by[s.k]}</div><small>${s.d}</small></a>`).join('');
 
@@ -63,6 +63,8 @@ document.addEventListener('click',e=>{
  const res=e.target.closest('[data-res]');if(res){Shell.setStatus(res.dataset.id,res.dataset.res,true);return}
  const sk=e.target.closest('[data-skip]');if(sk){skip=skip.filter(i=>i!==sk.dataset.skip).concat(sk.dataset.skip);render();return}
  const dt=e.target.closest('[data-date]');if(dt){Shell.setStatus(dt.dataset.date,'followup');return}
+ const gv=e.target.closest('[data-give]');if(gv){Shell.setStatus(gv.dataset.give,'followup',false,'jarvis');return}
+ const tk=e.target.closest('[data-take]');if(tk){Shell.takeOver(tk.dataset.take);return}
  const c=e.target.closest('[data-c]');if(c){Shell.openClient(c.dataset.c);return}
  const d=e.target.closest('.dc');if(d)Shell.openClient(d.dataset.id);
 });

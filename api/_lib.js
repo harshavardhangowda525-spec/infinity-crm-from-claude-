@@ -1,4 +1,5 @@
 /* Shared server helpers: Neon storage, sessions, Jarvis key. */
+process.env.TZ = 'Asia/Kolkata';   // quiet hours and dates follow India time, not the server's UTC
 const crypto = require('crypto');
 const { neon } = require('@neondatabase/serverless');
 const Store = require('../assets/store.js');

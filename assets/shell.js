@@ -18,30 +18,39 @@
   /* a follow-up is a day, not a time: 10:00, or an hour from now when that has passed today */
   function dueOn(day) { const d = new Date(day); d.setHours(10, 0, 0, 0); const late = new Date(day).setHours(23, 0, 0, 0); return d.getTime() > Date.now() || day < midnight() ? d.getTime() : Math.max(d.getTime(), Math.min(Date.now() + S.HOUR, late)); }
   function dayName(t) { const d = new Date(t).setHours(0, 0, 0, 0); return d === midnight() ? 'Today' : d === midnight(1) ? 'Tomorrow' : d < midnight() ? 'Overdue' : S.date(t); }
-  function ask(c, cb) {
+  function ask(c, cb, how) {
     let m = $('#askM'); if (m) m.remove();
-    document.body.insertAdjacentHTML('beforeend', `<div class="askw" id="askM"><div class="modal" role="dialog" aria-modal="true" aria-label="Follow-up date"><h2>When to call back?</h2><p class="hint">${esc(c.name)}</p>
-      <div class="chips">${[['Today', 0], ['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7]].map(o => `<button data-due="${o[1]}">${o[0]}</button>`).join('')}<button data-due="none">No date</button></div>
+    const wa = !!S.dial(c.phone), f0 = S.nextFollowup(c.id), j = S.state.settings.jarvis.linked;
+    how = how === 'jarvis' ? (wa ? 'WhatsApp' : c.email ? 'Email' : 'me') : how || 'me';
+    document.body.insertAdjacentHTML('beforeend', `<div class="askw" id="askM"><div class="modal" role="dialog" aria-modal="true" aria-label="Plan a follow-up"><h2>Plan a follow-up</h2><p class="hint">${esc(c.name)}</p>
+      <span class="lbl" style="margin-top:16px">Who does it?</span><div class="chips" id="askW" style="margin:0"><button data-how="me">I’ll call</button><button data-how="WhatsApp" ${wa && j ? '' : 'disabled'}>Jarvis: WhatsApp</button><button data-how="Email" ${c.email && j ? '' : 'disabled'}>Jarvis: email</button></div>
+      <p class="hint" style="margin-top:8px">${!j ? 'Jarvis is unlinked. Turn it on in the Jarvis page.' : c.email ? 'Jarvis only sends messages. It never calls.' : 'Jarvis only sends messages. It never calls. No email saved for this client.'}</p>
+      <label class="lbl" for="askN" id="askL" style="margin-top:12px"></label><input class="in" id="askN" maxlength="300" value="${esc(f0 ? f0.note : '')}">
+      <span class="lbl" style="margin-top:14px">When?</span><div class="chips" style="margin:0 0 14px">${[['Today', 0], ['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7]].map(o => `<button data-due="${o[1]}">${o[0]}</button>`).join('')}<button data-due="none">No date</button></div>
       <label class="lbl" for="askD">Or pick a date</label><input class="in" type="date" id="askD" min="${isoDay(Date.now())}"><div class="btns"><button class="btn pri" id="askOk">Save date</button><button class="btn" id="askNo">Cancel</button></div></div></div>`);
     m = $('#askM'); const back = document.activeElement, shut = () => { m.remove(); removeEventListener('keydown', key, true); if (back && back.isConnected) back.focus(); };
     const key = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
-    addEventListener('keydown', key, true); $('[data-due="1"]', m).focus();
+    const paint = () => { $$('[data-how]', m).forEach(b => b.classList.toggle('on', b.dataset.how === how)); $('#askL', m).textContent = how === 'me' ? 'What to talk about (optional)' : 'What should Jarvis say? (empty = a simple check-in)'; $('[data-due="none"]', m).hidden = how !== 'me'; };
+    const done = due => { const o = { due, owner: how === 'me' ? 'me' : 'jarvis', channel: how === 'me' ? 'Call' : how, note: $('#askN', m).value.trim() }; shut(); cb(o); };
+    addEventListener('keydown', key, true); paint(); $('[data-due="1"]', m).focus();
     m.onclick = e => {
+      const w = e.target.closest('[data-how]'); if (w) { how = w.dataset.how; paint(); return; }
       const b = e.target.closest('[data-due]');
-      if (b) { shut(); cb(b.dataset.due === 'none' ? null : dueOn(midnight(+b.dataset.due))); }
-      else if (e.target.id === 'askOk') { const v = $('#askD', m).value; if (v) { shut(); cb(dueOn(new Date(v + 'T00:00').getTime())); } else $('#askD', m).focus(); }
+      if (b) done(b.dataset.due === 'none' ? null : dueOn(midnight(+b.dataset.due)));
+      else if (e.target.id === 'askOk') { const v = $('#askD', m).value; if (v) done(dueOn(new Date(v + 'T00:00').getTime())); else $('#askD', m).focus(); }
       else if (e.target === m || e.target.id === 'askNo') shut();
     };
   }
+  function takeOver(id) { const f = S.state.followups.find(x => x.id === id), c = f && S.client(f.clientId); if (!c) return; S.reassign(id, 'me'); toast(`${c.name} is yours to call. Jarvis won’t message them.`); }
   /* call: true when this is the result of a call from the Today page */
-  function setStatus(id, to, call) {
+  function setStatus(id, to, call, how) {
     const c = S.client(id); if (!c || (!call && c.status === to && to !== 'followup')) return;
-    const nm = c.name, go = due => {
-      const o = { day: midnight(), token: token() }; if (to === 'followup') o.due = due;
+    const nm = c.name, go = p => {
+      const o = Object.assign({ day: midnight(), token: token() }, p || {}), due = o.due;
       if (call) S.logCall(id, to, o); else S.setStatus(id, to, 'me', o);
-      toast(`${nm}: ` + (to === 'noanswer' ? 'no answer. Moved to the end of the list.' : S.name(to) + (to === 'rejected' ? '. No more follow-ups.' : due ? ', ' + dayName(due).toLowerCase() : '')), () => S.undoLast(o.token));
+      toast(`${nm}: ` + (to === 'noanswer' ? 'no answer. Moved to the end of the list.' : S.name(to) + (to === 'rejected' ? '. No more follow-ups.' : due ? ', ' + dayName(due).toLowerCase() + (o.owner === 'jarvis' ? `. Jarvis will ${o.channel === 'Email' ? 'email' : 'WhatsApp'} them.` : '') : '')), () => S.undoLast(o.token));
     };
-    if (to === 'followup') ask(c, go); else go();
+    if (to === 'followup') ask(c, go, how); else go();
   }
 
   /* ---------- header ---------- */
@@ -106,7 +115,7 @@
   function openAdd(pre = {}) {
     const st = pre.status || 'new';
     const d = showDrawer(`
-      <div class="dh"><div><h2>Add client</h2><p>Only the name is required</p></div><button class="x" data-close aria-label="Close">✕</button></div>
+      <div class="dh"><div><h2>Add client</h2><p>Only the name is required. Got a list? <a href="/clients?import" style="color:var(--acc);font-weight:650">Import a file</a></p></div><button class="x" data-close aria-label="Close">✕</button></div>
       <form id="addF">
       <section class="card"><div class="f">
           <div class="fl full"><label for="a-name">Business name</label><input class="in" id="a-name" name="name" required autofocus></div>
@@ -165,7 +174,7 @@
         <div class="chips" id="lostR">${LOST.map(r => `<button type="button" class="${c.lostReason === r ? 'on' : ''}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></section>` : ''}
       <section class="card"><div class="ch"><div><h3>Follow-ups</h3><p>${shut ? `${S.name(c.status)}, so no follow-up needed` : (pend.length ? pend.length + ' planned' : 'Nothing planned') + '. Planning one moves the client to Follow up.'}</p></div></div>
         ${pend.map(f => `<div class="fu" data-f="${f.id}"><div class="tx"><b class="${f.due < Date.now() ? 'neg' : ''}">${f.channel} · ${S.when(f.due)}</b> ${who(f.owner)}<small>${esc(f.note || '—')}</small></div>
-          <div style="display:flex;gap:6px"><button class="mini" data-swap="${f.id}" title="Reassign">${f.owner === 'jarvis' ? 'Take it' : 'Give to Jarvis'}</button><button class="mini lime" data-done="${f.id}">Done</button></div>
+          <div style="display:flex;gap:6px"><button class="mini" data-swap="${f.id}" title="Reassign">${f.owner === 'jarvis' ? 'Take over' : 'Give to Jarvis'}</button><button class="mini lime" data-done="${f.id}">Done</button></div>
           <div class="close"><input class="in" placeholder="How did it go? (optional)" aria-label="Outcome"><button class="mini lime" data-save="${f.id}">Save</button></div></div>`).join('')}
         ${done.map(f => `<div class="fu" style="opacity:.55"><div class="tx"><b>✓ ${f.channel} · ${S.when(f.doneAt || f.due)}</b> ${who(f.doneBy || f.owner)}<small>${esc(f.outcome || f.note || '')}</small></div></div>`).join('')}
         ${shut ? '' : `<form id="fuF" class="f" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)">
@@ -190,9 +199,13 @@
       <section class="card"><div class="ch"><div><h3>Activity</h3><p>You and Jarvis, newest first</p></div></div>
         <ul class="feed">${feed.map(a => `<li><i class="${a.by}">${a.by === 'jarvis' ? 'J' : 'H'}</i><span>${esc(a.text)}<small>${a.by === 'jarvis' ? 'Jarvis' : 'You'} · ${S.when(a.at)}</small></span></li>`).join('')}</ul></section>
       <button class="danger" id="delC">Delete this client</button>`, 'client');
-    if (!shut) chips($('#u-own', d));
+    if (!shut) {
+      chips($('#u-own', d));   // Jarvis only sends messages, so picking Jarvis never leaves "Call" selected, and the other way round
+      $('#u-own', d).addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.v === 'jarvis' && !S.texts($('#u-ch', d).value)) $('#u-ch', d).value = 'WhatsApp'; });
+      $('#u-ch', d).onchange = e => { if (!S.texts(e.target.value)) $('#u-own [data-v=me]', d).click(); };
+    }
     $$('.stepper button', d).forEach(b => b.onclick = () => setStatus(c.id, b.dataset.st));
-    $$('[data-swap]', d).forEach(b => b.onclick = () => { const f = S.state.followups.find(x => x.id === b.dataset.swap); S.reassign(f.id, f.owner === 'jarvis' ? 'me' : 'jarvis'); });
+    $$('[data-swap]', d).forEach(b => b.onclick = () => { const f = S.state.followups.find(x => x.id === b.dataset.swap); if (f.owner === 'jarvis') takeOver(f.id); else setStatus(c.id, 'followup', false, 'jarvis'); });
     $$('[data-done]', d).forEach(b => b.onclick = () => { const r = b.closest('.fu'); r.classList.add('closing'); r.querySelector('.close input').focus(); });
     $$('[data-save]', d).forEach(b => b.onclick = () => { S.completeFollowup(b.dataset.save, b.closest('.fu').querySelector('.close input').value.trim(), 'me', { day: midnight() }); toast('Follow-up done'); });
     $$('.close input', d).forEach(i => i.onkeydown = e => { if (e.key === 'Enter') i.nextElementSibling.click(); });
@@ -240,5 +253,5 @@
     if (q.get('id')) (S.ready || Promise.resolve()).then(() => openClient(q.get('id')));
     if (q.get('add') != null) openAdd();
   }
-  window.Shell = { setStatus, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
+  window.Shell = { setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
 })();

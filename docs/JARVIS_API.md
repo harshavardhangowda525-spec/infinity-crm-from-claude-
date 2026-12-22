@@ -1,6 +1,6 @@
 # Jarvis ↔ Pulse
 
-Jarvis is a separate assistant. It makes follow-ups from its own number. Pulse is the CRM, and it decides what Jarvis may do.
+Jarvis is a separate assistant. It sends the WhatsApp messages and emails you assign to it. It never calls. The prompt that sets it up is in [JARVIS_PROMPT.md](JARVIS_PROMPT.md). Pulse is the CRM, and it decides what Jarvis may do.
 
 ## Live API
 
@@ -26,14 +26,15 @@ The Jarvis page can still copy the queue and paste results by hand, as a fallbac
 [{
   "followupId": "f3",
   "due": "2026-12-20T09:30:00.000Z",
-  "channel": "Call | WhatsApp | Email | Visit",
+  "dueNow": true,
+  "channel": "WhatsApp | Email",
   "note": "Check if menu photos are ready",
   "client": { "id": "c3", "name": "Café Bloom", "contact": "Asha Menon",
-              "phone": "+91 …", "status": "contacted", "service": "Website", "value": 30000 }
+              "phone": "98…", "whatsapp": "9198…", "email": "", "status": "contacted", "service": "Website", "value": 30000 }
 }]
 ```
 
-`phone` is left out when the permission "See clients and numbers" is off.
+`dueNow` is true once the due time has passed and it is outside quiet hours. `phone`, `whatsapp` and `email` are left out when the permission "See clients and numbers" is off.
 
 ## Results (Jarvis → Pulse)
 
@@ -42,9 +43,8 @@ The Jarvis page can still copy the queue and paste results by hand, as a fallbac
   "results": [{
     "followupId": "f3",
     "outcome": "Photos ready Monday",
-    "summary": "Called Asha, 2m 40s. …",
-    "status": "followup",
-    "next": { "due": "2026-12-22T11:00", "channel": "WhatsApp", "note": "Send draft" }
+    "summary": "Sent: Hi Asha, …",
+    "handover": "Asked for a price"
   }],
   "leads": [{
     "name": "Bean Street", "contact": "Anil", "phone": "+91 …",
@@ -56,6 +56,10 @@ The Jarvis page can still copy the queue and paste results by hand, as a fallbac
 
 ## Rules Pulse enforces on every action
 
+- **Messages only:** calls and visits never enter the queue and cannot be assigned to Jarvis.
+- **Take over:** taking a follow-up back removes it from the queue, and a later result for it is skipped.
+- **Handover:** `handover` puts a call on your list, due now, with the reason. It also works on a follow-up that is already done, for replies.
+- **Next:** a `next` that Jarvis sends lands on your list, not its own.
 - **Unlinked:** nothing is applied.
 - **Results:** Jarvis can complete only follow-ups that are assigned to Jarvis. Logging needs "Log calls and messages" to be on.
 - **Status:** one of `new`, `notcontacted`, `contacted`, `accepted`, `rejected`, `followup`. Jarvis can set any except `accepted` and `rejected`, which are always yours. The old names still work: `quoted` and `negotiating` mean `followup`.

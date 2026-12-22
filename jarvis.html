@@ -45,12 +45,15 @@
   </section>
 </div>
 
+<section class="card" style="margin-bottom:14px"><div class="ch"><div><h3>Connect Jarvis</h3><p>Copy this prompt into Jarvis’s session. It never contains your API key.</p></div><button class="btn pri" id="copyP">Copy the prompt</button></div>
+  <p class="hint">Jarvis also needs the key: add it to Jarvis’s own secrets as <b>PULSE_API_KEY</b>. It is JARVIS_API_KEY in Vercel → pulse-crm → Settings → Environment Variables. Never paste it into a chat.</p></section>
+
 <div class="grid g12">
   <section class="card s7">
     <div class="ch"><div><h3>Sync with Jarvis</h3><p>Hand Jarvis its queue, then bring back what it did</p></div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><button class="btn pri" id="copyQ">Copy queue (JSON)</button><button class="btn" id="dlQ">Download queue</button></div>
     <label class="lbl" for="imp">Paste Jarvis’s results</label>
-    <textarea class="in" id="imp" style="min-height:150px;font:12px/1.5 ui-monospace,Menlo,monospace" placeholder='{"results":[{"followupId":"f3","outcome":"Asked for Friday","status":"contacted","next":{"due":"2026-12-22T11:00","channel":"Call","note":"Confirm photos"}}],"leads":[]}'></textarea>
+    <textarea class="in" id="imp" style="min-height:150px;font:12px/1.5 ui-monospace,Menlo,monospace" placeholder='{"results":[{"followupId":"f3","outcome":"Sent","summary":"Sent: Hi, just checking in…"}],"leads":[]}'></textarea>
     <div style="display:flex;gap:8px;margin-top:10px;align-items:center"><button class="btn pri" id="apply">Apply results</button><span class="hint" id="impMsg"></span></div>
   </section>
   <section class="card s5">
@@ -58,7 +61,7 @@
 <pre class="code" style="max-height:none"><b>// Pulse → Jarvis (queue)</b>
 [{ "followupId": "f3",
    "due": "2026-12-20T09:30:00Z",
-   "channel": "Call",
+   "channel": "WhatsApp",
    "note": "Check if menu photos are ready",
    "client": { "id": "c3", "name": "Café Bloom",
      "contact": "Asha Menon", "phone": "+91…",
@@ -67,10 +70,8 @@
 <b>// Jarvis → Pulse (results)</b>
 { "results": [{ "followupId": "f3",
     "outcome": "Photos ready Monday",
-    "summary": "Called Asha, 2m 40s…",
-    "status": "followup",
-    "next": { "due": "2026-12-22T11:00",
-              "channel": "WhatsApp" } }],
+    "summary": "Sent: Hi Asha, …",
+    "handover": "Asked for a price" }],
   "leads": [{ "name": "…", "contact": "…",
     "phone": "+91…", "value": 20000 }] }</pre>
   </section>
@@ -98,8 +99,8 @@
 const S=Store,$=s=>document.querySelector(s),esc=S.esc,J=()=>S.state.settings.jarvis;
 const hours=Array.from({length:24},(_,h)=>`<option value="${h}">${String(h).padStart(2,'0')}:00</option>`).join('');
 $('#qf').innerHTML=hours;$('#qt').innerHTML=hours;
-const PERMS=[['read','See clients and numbers','Jarvis can read names, phones and status'],['followups','Take assigned follow-ups','Calls and WhatsApps you hand to Jarvis'],['log','Log calls and messages','Outcomes and summaries go on the client'],['leads','Create new leads','From inbound calls and WhatsApp']];
-const LOCKED=[['Move clients to Contacted or Follow up','Accepted and Rejected are always yours'],['Prices, discounts and invoices','Jarvis always asks you first']];
+const PERMS=[['read','See clients and numbers','Jarvis can read names, phones and status'],['followups','Take assigned follow-ups','WhatsApp messages and emails you hand to Jarvis'],['log','Log its messages','Outcomes and summaries go on the client'],['leads','Create new leads','From inbound calls and WhatsApp']];
+const LOCKED=[['Phone calls and visits','Always yours. Jarvis only sends WhatsApp and email'],['Move clients to Contacted or Follow up','Accepted and Rejected are always yours'],['Prices, discounts and invoices','Jarvis always asks you first']];
 function setSw(el,on){el.setAttribute('aria-checked',on?'true':'false')}
 
 function render(){
@@ -116,7 +117,7 @@ function render(){
  $('#qf').value=j.quietFrom;$('#qt').value=j.quietTo;$('#cad').value=j.cadence;$('#lang').value=j.language;
  if(document.activeElement!==$('#ask'))$('#ask').value=j.askAbove;
  $('#qSum').innerHTML=`<span><b>${q.length}</b> queued</span>`;
- $('#qtab').innerHTML=`<thead><tr><th scope="col">When</th><th scope="col">Client</th><th scope="col">Channel</th><th scope="col">Note</th><th scope="col" class="r">Actions</th></tr></thead><tbody>${q.length?q.map(f=>{const c=S.client(f.clientId);return `<tr><td class="${f.due<now?'neg':''}" style="font-weight:650">${S.when(f.due)}</td><td><b style="cursor:pointer" data-c="${c.id}">${esc(c.name)}</b></td><td>${f.channel}</td><td style="white-space:normal;max-width:260px">${esc(f.note)}</td><td class="r"><button class="mini" data-take="${f.id}">Take it</button></td></tr>`}).join(''):'<tr><td colspan="5" class="empty">Queue is empty</td></tr>'}</tbody>`;
+ $('#qtab').innerHTML=`<thead><tr><th scope="col">When</th><th scope="col">Client</th><th scope="col">Channel</th><th scope="col">Note</th><th scope="col" class="r">Actions</th></tr></thead><tbody>${q.length?q.map(f=>{const c=S.client(f.clientId);return `<tr><td class="${f.due<now?'neg':''}" style="font-weight:650">${S.when(f.due)}</td><td><b style="cursor:pointer" data-c="${c.id}">${esc(c.name)}</b></td><td>${f.channel}</td><td style="white-space:normal;max-width:260px">${esc(f.note)}</td><td class="r"><button class="mini" data-take="${f.id}">Take over</button></td></tr>`}).join(''):'<tr><td colspan="5" class="empty">Queue is empty</td></tr>'}</tbody>`;
  const live=S.mode==='remote';
  $('#apiTx').innerHTML=live?`Live. Jarvis calls <b>${esc(location.origin)}/api/jarvis/queue</b> with its API key. Copy and paste below still works.`:'Offline copy in this browser. Jarvis syncs by copy and paste below.';
  $('#dataSub').textContent=live?'Saved in your Neon database':'Stored in this browser only';
@@ -127,7 +128,7 @@ function render(){
 document.addEventListener('click',e=>{
  const sw=e.target.closest('[data-p]');if(sw){S.setSetting('jarvis.perms.'+sw.dataset.p,!J().perms[sw.dataset.p]);return}
  const c=e.target.closest('[data-c]');if(c&&!e.target.closest('#shell')){Shell.openClient(c.dataset.c);return}
- const t=e.target.closest('[data-take]');if(t){S.reassign(t.dataset.take,'me');Shell.toast('Moved to your list')}
+ const t=e.target.closest('[data-take]');if(t)Shell.takeOver(t.dataset.take)
 });
 $('#linked').onclick=()=>S.setSetting('jarvis.linked',!J().linked);
 $('#jnum').onchange=e=>S.setSetting('jarvis.number',e.target.value.trim());
@@ -139,6 +140,7 @@ $('#ask').onchange=e=>S.setSetting('jarvis.askAbove',Math.max(0,+e.target.value|
 const qjson=()=>JSON.stringify(S.jarvis.queue(),null,2);
 $('#copyQ').onclick=async()=>{try{await navigator.clipboard.writeText(qjson());Shell.toast('Queue copied. Paste it to Jarvis.')}catch(e){Shell.toast('Copy blocked by the browser. Use Download.')}};
 const dl=(name,text)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('#copyP').onclick=async()=>{try{const x=await fetch('/docs/JARVIS_PROMPT.md');if(!x.ok)throw 0;await navigator.clipboard.writeText(await x.text());Shell.toast('Prompt copied. Paste it into Jarvis.')}catch(e){Shell.toast('Could not copy. Open /docs/JARVIS_PROMPT.md instead.')}};
 $('#dlQ').onclick=()=>dl('jarvis-queue.json',qjson());
 $('#apply').onclick=()=>{
  let p;try{p=JSON.parse($('#imp').value)}catch(e){$('#impMsg').innerHTML='<span class="neg">That isn’t valid JSON.</span>';return}
