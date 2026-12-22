@@ -33,7 +33,7 @@ https://pulse-crm-alpha.vercel.app. Sign in with `APP_PASSWORD`.
   - `DATABASE_URL`
   - `APP_PASSWORD`: your sign-in password
   - `SESSION_SECRET`
-  - `JARVIS_API_KEY`
+  - `JARVIS_API_KEY`: only used until a key is created on the Jarvis page
 
   Change any of them in Vercel, then redeploy.
 

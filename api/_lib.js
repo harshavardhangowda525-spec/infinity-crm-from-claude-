@@ -42,9 +42,25 @@ function isUser(req) {
   const m = /(?:^|;\s*)pulse_s=(\d+)\.([\w-]+)/.exec(req.headers.cookie || '');
   return !!m && +m[1] > Date.now() && same(m[2], sign(m[1]));
 }
-function isJarvis(req) {
+/* Jarvis's key. Made on the Jarvis page and kept only as a hash, in row 2 of crm_doc.
+   Once one exists it replaces the JARVIS_API_KEY environment variable. */
+async function jarvisKey() {
+  const r = await sql()`select state from crm_doc where id = 2`;
+  return r.length ? r[0].state : null;
+}
+async function newJarvisKey() {
+  const key = 'pulse_' + crypto.randomBytes(32).toString('base64url');
+  const state = { hash: hash(key).toString('hex'), createdAt: Date.now() };
+  await sql()`insert into crm_doc (id, version, state) values (2, 1, ${JSON.stringify(state)}::jsonb)
+              on conflict (id) do update set state = excluded.state, version = crm_doc.version + 1, updated_at = now()`;
+  return { key, createdAt: state.createdAt };
+}
+async function isJarvis(req) {
   const k = (req.headers.authorization || '').replace(/^Bearer\s+/i, '') || req.headers['x-api-key'] || '';
-  return !!process.env.JARVIS_API_KEY && !!k && same(k, process.env.JARVIS_API_KEY);
+  if (!k) return false;
+  const saved = await jarvisKey();
+  if (saved) return crypto.timingSafeEqual(hash(k), Buffer.from(saved.hash, 'hex'));
+  return !!process.env.JARVIS_API_KEY && same(k, process.env.JARVIS_API_KEY);
 }
 function send(res, status, body) {
   res.statusCode = status;
@@ -63,7 +79,7 @@ function handler(o, fn) {
     try {
       if (o.method && req.method !== o.method) return send(res, 405, { error: 'Use ' + o.method });
       if (o.auth === 'user' && !isUser(req)) return send(res, 401, { error: 'Sign in first' });
-      if (o.auth === 'jarvis' && !isJarvis(req)) return send(res, 401, { error: 'Bad or missing API key' });
+      if (o.auth === 'jarvis' && !(await isJarvis(req))) return send(res, 401, { error: 'Bad or missing API key' });
       await fn(req, res);
     } catch (e) {
       console.error(e);
@@ -71,4 +87,4 @@ function handler(o, fn) {
     }
   };
 }
-module.exports = { Store, load, mutate, send, body, handler, sessionCookie, same, isUser };
+module.exports = { Store, load, mutate, send, body, handler, sessionCookie, same, isUser, jarvisKey, newJarvisKey };

@@ -46,7 +46,10 @@
 </div>
 
 <section class="card" style="margin-bottom:14px"><div class="ch"><div><h3>Connect Jarvis</h3><p>Copy this prompt into Jarvis’s session. It never contains your API key.</p></div><button class="btn pri" id="copyP">Copy the prompt</button></div>
-  <p class="hint">Jarvis also needs the key: add it to Jarvis’s own secrets as <b>PULSE_API_KEY</b>. It is JARVIS_API_KEY in Vercel → pulse-crm → Settings → Environment Variables. Never paste it into a chat.</p></section>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn" id="newKey">Create key</button><span class="hint" id="keyInfo">Jarvis needs a key to reach Pulse.</span></div>
+  <div id="keyBox" hidden style="margin-top:12px"><label class="lbl" for="keyV">Save this in Jarvis’s secrets as PULSE_API_KEY. It is shown only once.</label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><input class="in" id="keyV" readonly autocomplete="off" style="flex:1;min-width:220px;font-family:ui-monospace,Menlo,monospace"><button class="btn pri" id="copyK">Copy key</button><button class="btn" id="hideK">Done</button></div>
+    <p class="hint" style="margin-top:8px">Never paste it into a chat, including with Claude or Jarvis.</p></div></section>
 
 <div class="grid g12">
   <section class="card s7">
@@ -141,6 +144,14 @@ const qjson=()=>JSON.stringify(S.jarvis.queue(),null,2);
 $('#copyQ').onclick=async()=>{try{await navigator.clipboard.writeText(qjson());Shell.toast('Queue copied. Paste it to Jarvis.')}catch(e){Shell.toast('Copy blocked by the browser. Use Download.')}};
 const dl=(name,text)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $('#copyP').onclick=async()=>{try{const x=await fetch('/docs/JARVIS_PROMPT.md');if(!x.ok)throw 0;await navigator.clipboard.writeText(await x.text());Shell.toast('Prompt copied. Paste it into Jarvis.')}catch(e){Shell.toast('Could not copy. Open /docs/JARVIS_PROMPT.md instead.')}};
+let keyAt=null;
+const keyInfo=()=>{$('#keyInfo').textContent=keyAt?'Key created '+S.when(keyAt)+'. A new one replaces it.':'Jarvis needs a key to reach Pulse.';$('#newKey').textContent=keyAt?'Replace key':'Create key'};
+const keyApi=m=>fetch('/api/jarvis/key',{method:m,credentials:'same-origin',cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
+keyApi('GET').then(k=>{keyAt=k.createdAt;keyInfo()}).catch(()=>{});
+$('#newKey').onclick=async()=>{if(keyAt&&!confirm('Replace the key? Jarvis stops working until you give it the new one.'))return;const b=$('#newKey');b.disabled=true;
+ try{const k=await keyApi('POST');keyAt=k.createdAt;keyInfo();$('#keyV').value=k.key;$('#keyBox').hidden=false}catch(e){Shell.toast('Could not create the key. Try again.')}b.disabled=false};
+$('#copyK').onclick=async()=>{try{await navigator.clipboard.writeText($('#keyV').value);Shell.toast('Key copied')}catch(e){$('#keyV').select();Shell.toast('Press copy on your keyboard')}};
+$('#hideK').onclick=()=>{$('#keyV').value='';$('#keyBox').hidden=true};
 $('#dlQ').onclick=()=>dl('jarvis-queue.json',qjson());
 $('#apply').onclick=()=>{
  let p;try{p=JSON.parse($('#imp').value)}catch(e){$('#impMsg').innerHTML='<span class="neg">That isn’t valid JSON.</span>';return}
