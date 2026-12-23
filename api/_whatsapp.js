@@ -1,12 +1,12 @@
 /* Official WhatsApp, for the signed-in owner. GET → status.
-   POST { a: 'save', phoneId, wabaId, token, appSecret } | { a: 'check' } | { a: 'send', id } | { a: 'reply', id, text } | { a: 'disconnect' } */
+   POST { a: 'kapso', key, phoneId? } | { a: 'save', phoneId, wabaId, token, appSecret } | { a: 'check' } | { a: 'send', id } | { a: 'reply', id, text } | { a: 'disconnect' } */
 const crypto = require('crypto');
 const { mutate, load, getRow, putRow, patchRow, send, body, handler } = require('./_lib');
 const { seal, open, later } = require('./_google');
 const W = require('./_wa');
 module.exports = handler({ auth: 'user' }, async (req, res) => {
   const host = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
-  const status = w => ({ connected: !!(w && w.token), number: w && w.number, name: w && w.name, hook: host + '/api/wa-hook', verify: w && w.verify, heard: (w && w.heard) || null, tpl: (w && w.tpl) || {}, tplError: w && w.tplError, ok: W.approved(w), error: (w && w.error) || null });
+  const status = w => ({ connected: !!(w && w.token), via: w && w.via,  number: w && w.number, name: w && w.name, hook: host + '/api/wa-hook', verify: w && w.verify, heard: (w && w.heard) || null, tpl: (w && w.tpl) || {}, tplError: w && w.tplError, ok: W.approved(w), error: (w && w.error) || null });
   let w = await getRow(4);
   if (req.method === 'GET') return send(res, 200, status(w));
   if (req.method !== 'POST') return send(res, 405, { error: 'Use GET or POST' });
@@ -24,6 +24,16 @@ module.exports = handler({ auth: 'user' }, async (req, res) => {
       if (fresh) await W.graph(token, phoneId + '/register', { messaging_product: 'whatsapp', pin });
       await W.graph(token, wabaId + '/subscribed_apps', {});
       w = { phoneId, wabaId, token: seal(token), appSecret: seal(secret), pin: fresh || t('pin') ? seal(pin) : (w && w.phoneId === phoneId && w.pin) || null, verify: (w && w.verify) || crypto.randomBytes(18).toString('base64url'), number: p.display_phone_number || '', name: p.verified_name || '', tpl: {}, error: null, at: Date.now() };
+      await putRow(4, w); await W.templates(w, true);
+    } else if (b.a === 'kapso') {
+      const key = t('key'), token = 'kapso:' + key;
+      if (!/^[\x21-\x7e]{16,300}$/.test(key)) return send(res, 400, { error: 'That Kapso key doesn’t look right' });
+      const N = (await W.kapso(token, 'platform/v1/whatsapp/phone_numbers?per_page=50')).data || [];
+      const own = N.filter(x => /^\d{6,25}$/.test(x.phone_number_id) && /^\d{6,25}$/.test(x.business_account_id)), n = own.length === 1 ? own[0] : own.find(x => x.phone_number_id === t('phoneId'));
+      if (!n) return send(res, 400, own.length ? { error: 'Kapso has more than one number. Pick the one to use.', numbers: own.map(x => ({ id: x.phone_number_id, number: x.display_phone_number || x.phone_number_id })) } : { error: 'No WhatsApp number is connected in Kapso yet. Scan the QR code there first.' });
+      const secret = crypto.randomBytes(32).toString('hex');
+      await W.hook(token, n.phone_number_id, host + '/api/wa-hook', secret);
+      w = { via: 'kapso', phoneId: n.phone_number_id, wabaId: n.business_account_id, token: seal(token), appSecret: seal(secret), number: n.display_phone_number || '', name: n.verified_name || n.name || '', tpl: {}, heard: Date.now(), error: null, at: Date.now() };
       await putRow(4, w); await W.templates(w, true);
     } else if (b.a === 'check' && live) { await W.templates(w, true); await patchRow(4, { error: null }); }
     else if (b.a === 'send' && live) {

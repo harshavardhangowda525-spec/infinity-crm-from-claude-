@@ -3,8 +3,24 @@ const { mutate, getRow, patchRow, Store } = require('./_lib');
 const { open } = require('./_google');
 const GRAPH = 'https://graph.facebook.com/v26.0/';
 const LANG = 'en';
+/* Kapso (keeps the number in the WhatsApp Business app) offers the same calls as Meta. Its key is stored as 'kapso:<key>'. */
+const KAPSO = 'https://api.kapso.ai/', viaKapso = t => t.startsWith('kapso:');
+async function kapso(token, path, payload, method) {
+  const r = await fetch(KAPSO + path, { method: method || (payload ? 'POST' : 'GET'), headers: Object.assign({ 'X-API-Key': token.slice(6) }, payload ? { 'Content-Type': 'application/json' } : {}), body: payload ? JSON.stringify(payload) : undefined, signal: AbortSignal.timeout(15e3) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) { const e = j.error && typeof j.error === 'object' ? j.error : { message: j.error || j.message }; throw Object.assign(new Error(String(r.status === 401 ? 'Kapso did not accept this key' : e.error_user_msg || (e.error_data && e.error_data.details) || e.message || 'Kapso error ' + r.status).slice(0, 300)), { code: r.status === 401 ? 190 : e.code, meta: r.status < 500 || !!e.code }); }
+  return j;
+}
+/* asks Kapso to pass replies on to Pulse. One receiver per number, so another app's is never replaced. */
+async function hook(token, phoneId, url, secret) {
+  const base = `platform/v1/whatsapp/phone_numbers/${phoneId}/webhooks`, mine = ((await kapso(token, base)).data || []).filter(x => x.kind === 'meta');
+  const other = mine.find(x => x.url !== url), own = mine.find(x => x.url === url);
+  if (other) throw Object.assign(new Error('Another app already receives this number’s replies in Kapso. Remove that Meta webhook there first.'), { meta: true });
+  await kapso(token, base + (own ? '/' + encodeURIComponent(own.id) : ''), { whatsapp_webhook: { kind: 'meta', url, secret_key: secret, active: true } }, own ? 'PATCH' : 'POST');
+}
 
 async function graph(token, path, payload) {
+  if (viaKapso(token)) return kapso(token, 'meta/whatsapp/v24.0/' + path, payload);
   const r = await fetch(GRAPH + path, { method: payload ? 'POST' : 'GET', headers: Object.assign({ Authorization: 'Bearer ' + token }, payload ? { 'Content-Type': 'application/json' } : {}), body: payload ? JSON.stringify(payload) : undefined, signal: AbortSignal.timeout(15e3) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) { const e = j.error || {}; throw Object.assign(new Error((e.error_user_msg || (e.error_data && e.error_data.details) || e.message || 'WhatsApp error ' + r.status).slice(0, 300)), { code: e.code, meta: true }); }
@@ -47,4 +63,4 @@ async function flush(id) {
   const d = await mutate(S => S.srv.settle(out));
   return Object.assign(d, { sent: out });
 }
-module.exports = { graph, templates, approved, flush, WHY };
+module.exports = { graph, kapso, hook, templates, approved, flush, WHY };

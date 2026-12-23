@@ -12,10 +12,10 @@ async function GET(req) {
   await patchRow(4, { heard: Date.now() }); return new Response(String(q.get('hub.challenge') || '').replace(/[^\w-]/g, ''), { headers: { 'Content-Type': 'text/plain' } });
 }
 async function POST(req) {
-  const w = await getRow(4), sig = req.headers.get('x-hub-signature-256') || '';
+  const w = await getRow(4), kap = w && w.via === 'kapso', sig = req.headers.get(kap ? 'x-webhook-signature' : 'x-hub-signature-256') || '';
   if (!w || !w.appSecret || !sig) return reply(401);
   const raw = Buffer.from(await req.arrayBuffer());
-  if (!same(sig, 'sha256=' + crypto.createHmac('sha256', open(w.appSecret)).update(raw).digest('hex'))) return reply(401);
+  if (!same(sig, (kap ? '' : 'sha256=') + crypto.createHmac('sha256', open(w.appSecret)).update(raw).digest('hex'))) return reply(401);
   let j; try { j = JSON.parse(raw.toString('utf8')); } catch (e) { return reply(400); }
   const V = (j.entry || []).flatMap(e => e.changes || []).filter(c => c.field === 'messages').map(c => c.value || {}).filter(v => (v.metadata || {}).phone_number_id === w.phoneId);
   const TYPE = { image: 'photo', video: 'video', audio: 'voice message', document: 'file', sticker: 'sticker', location: 'location', contacts: 'contact' };

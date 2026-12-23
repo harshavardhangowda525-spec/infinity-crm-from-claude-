@@ -78,3 +78,7 @@ New, Not contacted, Contacted, Accepted, Rejected, Follow up. Only Follow up cli
 ## Follow-up messages
 
 A follow-up is a call or a WhatsApp message (`kindOf` in `assets/store.js`). A message starts a series: up to 3 messages, then a call. Wording and days are on the Automations page. A reply stops the series and puts the client on today's call list; STOP ends all messages. With official WhatsApp connected, a message that is due goes out right after the change is saved (`api/op.js`), or at the next 15-minute run. With one-tap sending Pulse cannot see replies, so use "They replied" on the Messages page.
+
+## WhatsApp through Kapso
+
+Keeps the number in the WhatsApp Business app (coexistence). On the Automations page the owner enters one Kapso API key; `api/_whatsapp.js` finds the number, adds the reply webhook (`kind: meta`, signed with `X-Webhook-Signature`) and sends the wording for approval. The key is stored encrypted as `kapso:<key>` in `crm_doc` row 4, and `graph()` in `api/_wa.js` then calls Kapso instead of Meta.
