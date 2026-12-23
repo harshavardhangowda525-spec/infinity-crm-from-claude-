@@ -1,12 +1,12 @@
 /* Public: a quote as a PDF. Only someone with the long random link can open it. */
 const path = require('path');
-const PDF = require('pdfkit');
 const { load, send, handler, same } = require('./_lib');
 const S = require('../assets/store.js');
 const FONT = f => path.join(__dirname, '_fonts', f);
 module.exports = handler({ method: 'GET' }, async (req, res) => {
   const t = new URL(req.url, 'http://x').searchParams.get('t') || '', d = t.length >= 22 && (await load()).state, q = d && (d.quotes || []).find(q => same(q.token, t));
   if (!q) return send(res, 404, { error: 'This quote is no longer available' });
+  const PDF = (await import('pdfkit')).default;   // ES module inside: Vercel can't require() it
   const c = d.clients.find(c => c.id === q.clientId) || { name: '' }, inr = S.inrFull, day = x => new Date(x).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
   const doc = new PDF({ size: 'A4', font: FONT('Inter_400Regular.ttf'), margin: 56, info: { Title: `Quote ${q.no}`, Author: 'Infinity Web & Apps' } }), L = 56, W = doc.page.width - 112, ink = '#15132e', mut = '#6c6a8d';
   doc.registerFont('r', FONT('Inter_400Regular.ttf')); doc.registerFont('b', FONT('Inter_700Bold.ttf'));
