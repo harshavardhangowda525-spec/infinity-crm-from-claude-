@@ -33,6 +33,7 @@ https://pulse-crm-alpha.vercel.app. Sign in with `APP_PASSWORD`.
   - `DATABASE_URL`
   - `APP_PASSWORD`: your sign-in password
   - `SESSION_SECRET`
+  - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: used until others are entered on the Calendar page
   - `JARVIS_API_KEY`: only used until a key is created on the Jarvis page
 
   Change any of them in Vercel, then redeploy. Changing `SESSION_SECRET` also means connecting Google Calendar again.

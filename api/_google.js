@@ -17,7 +17,12 @@ function open(s) {
   const b = Buffer.from(s, 'base64'), d = crypto.createDecipheriv('aes-256-gcm', key(), b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28));
   return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
 }
-async function row() { const r = await sql()`select state from crm_doc where id = 3`; return r.length ? r[0].state : null; }
+/* what was entered in Pulse wins; otherwise GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET from Vercel */
+async function row() {
+  const r = await sql()`select state from crm_doc where id = 3`, e = process.env;
+  if (r.length && r[0].state.clientId) return r[0].state;
+  return e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET ? { clientId: e.GOOGLE_CLIENT_ID.trim(), secret: seal(e.GOOGLE_CLIENT_SECRET.trim()), events: {} } : null;
+}
 async function put(state) {
   await sql()`insert into crm_doc (id, version, state) values (3, 1, ${JSON.stringify(state)}::jsonb)
               on conflict (id) do update set state = excluded.state, version = crm_doc.version + 1, updated_at = now()`;
