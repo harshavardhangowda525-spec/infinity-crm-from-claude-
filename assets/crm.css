@@ -238,3 +238,4 @@ a.btn{text-decoration:none}.btn.soft,.it .btn:not(.pri),.mb .btn:not(.pri),.prj 
 a.mini{text-decoration:none;display:inline-flex;align-items:center}
 .fl2 .fb{display:flex;gap:6px;justify-self:end;flex:none}button.tm{text-align:left;padding:0;background:none;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(21,19,46,.25)}
 @media(max-width:640px){.fl2 .fb{flex-direction:column;align-items:stretch}.fl2 .fb .mini{justify-content:center;height:36px}}
+.chips.qd,.modal .chips.qd{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 4px}.qd button{display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:16px!important;min-height:52px;padding:6px 8px;color:#15132e!important}.qd button small{font-weight:500;font-size:11.5px;opacity:.75}.qd button.on{color:#fff!important}.rd{color:#0c7a3b;font-weight:650;margin:8px 0}

@@ -531,6 +531,33 @@
     if (h >= j.quietFrom && j.quietFrom > j.quietTo) d.setDate(d.getDate() + 1);
     d.setHours(j.quietTo, 0, 0, 0); return d.getTime();
   }
+  /* the day somebody means in a note: "call in another week", "after 2 weeks", "on 5 Jan", "next Monday at 4 pm".
+     Returns { day (midnight), time: 'HH:MM' or '' } or null. Only a suggestion: the screen always shows the date before it is saved. */
+  function dateIn(text) {
+    const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20, thirty: 30 }, MON = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' '), DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    const s = ' ' + String(text || '').toLowerCase().replace(/\b(a )?couple( of)?\b/g, '2').replace(/\b(a )?few\b/g, '3').replace(new RegExp('\\b(' + Object.keys(NUM).join('|') + ')\\b', 'g'), w => NUM[w]).replace(/\b(another|next|a|an) (?=(week|month)\b)/g, '1 ') + ' ';
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const add = n => { const d = new Date(t0); d.setDate(d.getDate() + n); return d; };
+    const on = (d, m, y) => { const x = new Date(y, m, d); return x.getMonth() === m && x.getDate() === d ? x : null; };
+    const next = (d, m) => { const x = on(d, m, t0.getFullYear()); return x && x < t0 ? on(d, m, t0.getFullYear() + 1) : x; };
+    let m, r = null;
+    if ((m = s.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (' + MON.join('|') + ')[a-z]*\\b')))) r = next(+m[1], MON.indexOf(m[2]));
+    else if ((m = s.match(new RegExp('\\b(' + MON.join('|') + ')[a-z]* (\\d{1,2})(?:st|nd|rd|th)?\\b(?!:)')))) r = next(+m[2], MON.indexOf(m[1]));
+    else if ((m = s.match(/\b(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\b/)) && m[0] !== '24/7') r = next(+m[1], m[2] - 1);
+    else if (/\bday after tomorrow\b/.test(s)) r = add(2);
+    else if (/\b(tomorrow|tmrw)\b/.test(s)) r = add(1);
+    else if ((m = s.match(/(\b(?:since|last|past|for|from) )?\b(\d{1,3})(?: ?(?:-|to|or) ?\d{1,3})? ?(day|week|month)s?\b( ago| old| back)?/)) && !m[1] && !m[4]) {
+      if (m[3] === 'month') { const n = +m[2], x = new Date(t0.getFullYear(), t0.getMonth() + n, 1), last = new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate(); x.setDate(Math.min(t0.getDate(), last)); r = n <= 24 ? x : null; }
+      else r = add(m[2] * (m[3] === 'week' ? 7 : 1));
+    }
+    else if (/\b(month end|end of (the |this )?month)\b/.test(s)) r = new Date(t0.getFullYear(), t0.getMonth() + 1, 0);
+    else if ((m = s.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/)) && !new RegExp('\\b(last|every) ' + m[1]).test(s)) r = add(((DAYS.indexOf(m[1]) - t0.getDay() + 7) % 7) || 7);
+    else if ((m = s.match(/\b(?:on|by|after|before) (?:the )?(\d{1,2})(?:st|nd|rd|th)\b/))) { for (let i = 0; i < 3 && !r; i++) { const x = new Date(t0.getFullYear(), t0.getMonth() + i, 1), y = on(+m[1], x.getMonth(), x.getFullYear()); if (y && y > t0) r = y; } }
+    if (!r || r - t0 > 740 * DAY) return null;
+    const h = s.match(/\b(1[0-2]|0?[1-9])(?::([0-5]\d))? ?(am|pm)\b/);
+    return { day: r.getTime(), time: h ? String(h[1] % 12 + (h[3] === 'pm' ? 12 : 0)).padStart(2, '0') + ':' + (h[2] || '00') : '' };
+  }
+  /* d.swap: the new date takes the place of the old one (a meeting only replaces a meeting) */
   function addFollowup(d, silent) {
     const c = client(d.clientId);
     if (!c || closed(c.status)) return null;   // accepted and rejected clients are never followed up
@@ -540,6 +567,7 @@
     if (moved) due = respectQuiet(due);
     const f = { id: d.id || uid('f'), clientId: d.clientId, due, channel: d.channel || 'Call', owner, note: d.note || '', done: false, doneAt: null, outcome: '', doneBy: null, createdAt: Date.now() };
     if (d.send && owner === 'me' && f.channel === 'WhatsApp') f.send = 1;   // Pulse writes this one; the note is what it says
+    if (d.swap) openFus(c.id).filter(x => (x.channel === 'Meeting') === (f.channel === 'Meeting')).forEach(x => closeFu(x, 'Replaced by a new date'));
     S.followups.push(f);
     log(d.clientId, d.by || 'me', 'followup', `${f.channel} planned for ${when(due)}${owner === 'jarvis' ? ', assigned to Jarvis' : ''}${moved ? ' (moved out of quiet hours)' : ''}.`);
     /* a client with a meeting booked stays there when a call is planned as well */
@@ -732,7 +760,7 @@
     STATUSES, ORDER, LISTS, closed, spoke, texts, dated, dupFinder, dial, strays, callQueue, callsToday, DAY, HOUR, esc, inr, inrFull, time, date, when, rel, sameDay, name,
     get state() { return S; }, on: f => (subs.add(f), () => subs.delete(f)),
     client, clients, followups, nextFollowup, activity, alerts, stats,
-    kindOf, line, TEMPLATES, STAGES, PLANS, SITE, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, monday, bestTime, today, ampm, srv,
+    kindOf, line, dateIn, TEMPLATES, STAGES, PLANS, SITE, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, monday, bestTime, today, ampm, srv,
     jarvis: { queue: jarvisQueue }, exportAll, blank,
     applyOp, OPS: Object.keys(OPS),
     _set(state) { S = state; normalize(); },

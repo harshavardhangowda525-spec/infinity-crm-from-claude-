@@ -82,3 +82,7 @@ A follow-up is a call or a WhatsApp message (`kindOf` in `assets/store.js`). A m
 ## WhatsApp through Kapso
 
 Keeps the number in the WhatsApp Business app (coexistence). On the Automations page the owner enters one Kapso API key; `api/_whatsapp.js` finds the number, adds the reply webhook (`kind: meta`, signed with `X-Webhook-Signature`) and sends the wording for approval. The key is stored encrypted as `kapso:<key>` in `crm_doc` row 4, and `graph()` in `api/_wa.js` then calls Kapso instead of Meta.
+
+## Follow-up dates
+
+No date is filled in for you. The quick buttons show the real date, and `dateIn` in `assets/store.js` reads a date from a call note ("call in another week", "5 Jan at 4 pm"). The save button always names the date. A new date replaces the old one; a booked meeting stays.
