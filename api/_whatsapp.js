@@ -4,6 +4,8 @@ const crypto = require('crypto');
 const { mutate, load, getRow, putRow, patchRow, send, body, handler } = require('./_lib');
 const { seal, open, later } = require('./_google');
 const W = require('./_wa');
+/* Kapso gives every account a test number (sandbox). It can't send to clients, so it is never used. */
+const SANDBOX = 'Your key works, but only Kapso’s test number is there. In Kapso, open Connected numbers, Connect new number, choose WhatsApp Business App and scan the QR code. Then come back and connect again.';
 module.exports = handler({ auth: 'user' }, async (req, res) => {
   const host = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
   const status = w => ({ connected: !!(w && w.token), via: w && w.via,  number: w && w.number, name: w && w.name, hook: host + '/api/wa-hook', verify: w && w.verify, heard: (w && w.heard) || null, tpl: (w && w.tpl) || {}, tplError: w && w.tplError, ok: W.approved(w), error: (w && w.error) || null });
@@ -29,7 +31,8 @@ module.exports = handler({ auth: 'user' }, async (req, res) => {
       const key = t('key'), token = 'kapso:' + key;
       if (!/^[\x21-\x7e]{16,300}$/.test(key)) return send(res, 400, { error: 'That Kapso key doesn’t look right' });
       const N = (await W.kapso(token, 'platform/v1/whatsapp/phone_numbers?per_page=50')).data || [];
-      const own = N.filter(x => /^\d{6,25}$/.test(x.phone_number_id) && /^\d{6,25}$/.test(x.business_account_id)), n = own.length === 1 ? own[0] : own.find(x => x.phone_number_id === t('phoneId'));
+      const real = N.filter(x => !/sandbox/i.test([x.kind, x.name, x.status].join(' ')) && x.is_sandbox !== true); if (N.length && !real.length) return send(res, 400, { error: SANDBOX });
+      const own = real.filter(x => /^\d{6,25}$/.test(x.phone_number_id) && /^\d{6,25}$/.test(x.business_account_id)), app = own.filter(x => x.is_coexistence === true), n = own.length === 1 ? own[0] : own.find(x => x.phone_number_id === t('phoneId')) || (app.length === 1 ? app[0] : null);
       if (!n) return send(res, 400, own.length ? { error: 'Kapso has more than one number. Pick the one to use.', numbers: own.map(x => ({ id: x.phone_number_id, number: x.display_phone_number || x.phone_number_id })) } : { error: 'No WhatsApp number is connected in Kapso yet. Scan the QR code there first.' });
       const secret = crypto.randomBytes(32).toString('hex');
       await W.hook(token, n.phone_number_id, host + '/api/wa-hook', secret);
@@ -47,6 +50,6 @@ module.exports = handler({ auth: 'user' }, async (req, res) => {
       return send(res, 200, { ok: true });
     } else if (b.a === 'disconnect') { await putRow(4, { verify: w && w.verify }); await mutate(S => S.applyOp('setSetting', ['auto.mode', 'tap'])); }
     else return send(res, 400, { error: live ? 'Unknown action' : 'Connect official WhatsApp first' });
-  } catch (e) { if (!e.meta) throw e; return send(res, 400, { error: 'WhatsApp said: ' + (W.WHY[e.code] || e.message) }); }
+  } catch (e) { if (!e.meta) throw e; if (b.a === 'kapso' && /sandbox/i.test(e.message)) return send(res, 400, { error: SANDBOX }); return send(res, 400, { error: (b.a === 'kapso' ? 'Kapso said: ' : 'WhatsApp said: ') + (W.WHY[e.code] || e.message) }); }
   send(res, 200, status(await getRow(4)));
 });
