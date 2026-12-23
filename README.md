@@ -65,7 +65,7 @@ See [docs/JARVIS_API.md](docs/JARVIS_API.md).
 - `assets/pulse.css`: the design system
 - `assets/crm.css`: CRM components
 - `assets/store.js`: data, alerts and Jarvis rules (shared by browser and server)
-- `api/`: sign-in, state, operations, Jarvis endpoints
+- `api/`: sign-in, state, operations, Jarvis endpoints. Small ones share `api/[name].js` and `api/jarvis/[name].js`, because the free Vercel plan allows 12 functions per site
 - `assets/leadfile.js`, `assets/importer.js`: lead file reading, and the import screen
 - `assets/shell.js`: header, bell, drawers and notifications
 
