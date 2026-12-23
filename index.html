@@ -15,7 +15,7 @@
     <form class="qa" id="qa"><label for="qa-n">Add a new lead</label><div class="row"><input class="in" id="qa-n" placeholder="Name" maxlength="120" autocomplete="off"><input class="in" id="qa-p" type="tel" placeholder="Phone" aria-label="Phone" maxlength="40" autocomplete="off"><button class="btn pri">Add</button></div></form>
     <div id="leads"></div>
   </section>
-  <section class="card s5"><div class="ch"><div><h3>Meetings booked</h3><p>Soonest first</p></div><a class="mini lnkb" href="/clients?status=meeting" id="allMt"></a></div><ul class="tl fl2" id="mts" style="margin-bottom:22px"></ul><div class="ch"><div><h3>Follow-ups</h3><p>Only clients you marked Follow up</p></div><a class="mini lnkb" href="/clients?status=followup" id="seeAll"></a></div><ul class="tl fl2" id="fus"></ul></section>
+  <section class="card s5"><div class="ch"><div><h3>Meetings booked</h3><p>Soonest first</p></div><a class="mini lnkb" href="/clients?status=meeting" id="allMt"></a></div><ul class="tl fl2" id="mts" style="margin-bottom:22px"></ul><div class="ch fuh k-c"><div><h3>Follow-ups to call</h3><p>You ring these</p></div><a class="mini lnkb" href="/clients?status=followup&by=call" id="seeC"></a></div><ul class="tl fl2" id="fuC" style="margin-bottom:22px"></ul><div class="ch fuh k-m"><div><h3>Follow-ups to message</h3><p id="fuMp"></p></div><a class="mini lnkb" href="/clients?status=followup&by=msg" id="seeM"></a></div><ul class="tl fl2" id="fuM"></ul></section>
 </div>
 <div class="grid g12 top2"><section class="card s7"><div class="ch"><div><h3>Needs you</h3><p>Only the things Pulse can’t decide</p></div></div><div id="need"></div></section><section class="card s5"><div class="ch"><div><h3>Done for you</h3><p>What Pulse did since yesterday</p></div></div><div id="did"></div></section></div>
 <div class="strip" id="strip"></div>
@@ -61,7 +61,7 @@ function act(a,v){const t=Shell.token(),day=Shell.midnight(),c=v&&S.client(v);
  else if(a==='unspread'){S.undoSpread();Shell.toast('Put back as it was')}
  else if(a==='drop'){S.dropLead(v,{token:t});Shell.toast(`${c.name}: Rejected. No more calls.`,()=>S.undoLast(t))}
  else if(a==='again'){S.tryAgain(v,{token:t,day});Shell.toast(`${c.name}: one more try planned`,()=>S.undoLast(t))}
- else if(a==='jarvis'&&confirm('Turn Jarvis off and move its follow-ups to your call list?')){const r=S.jarvisOff();Shell.toast(`${r.n} moved to your call list. Jarvis is off.`)}
+ else if(a==='jarvis'&&confirm('Turn Jarvis off and move its follow-ups to your message list?')){const r=S.jarvisOff();Shell.toast(`${r.n} moved to your message list. Jarvis is off.`)}
 }
 
 function render(){
@@ -92,8 +92,11 @@ function render(){
  $('#allMt').textContent='See all '+M.length;
  $('#mts').innerHTML=M.slice(0,5).map(([c,f])=>`<li><span class="tm ${f&&f.due<now?'neg':''}">${f?(f.due<Shell.midnight()?S.date(f.due):Shell.dayName(f.due))+'<br>'+S.time(f.due):'No date'}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${esc((f&&f.note)||c.phone)}</small></span><button class="mini" data-meet="${c.id}">Change</button></li>`).join('')||'<li class="empty" style="display:block">No meetings booked</li>';
  const F=S.clients().filter(c=>c.status==='followup').map(c=>[c,S.nextFollowup(c.id)]).sort((a,b)=>(a[1]?a[1].due:Infinity)-(b[1]?b[1].due:Infinity)||0);
- $('#seeAll').textContent='See all '+F.length;
- $('#fus').innerHTML=F.slice(0,6).map(([c,f])=>`<li><span class="tm ${f&&f.due<Shell.midnight()?'neg':''}">${f?Shell.dayName(f.due):'No date'}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${esc(c.phone)}${f&&f.owner==='jarvis'?' · with Jarvis':''}</small></span>${f&&f.owner==='jarvis'?`<button class="mini" data-take="${f.id}">Take over</button>`:`<button class="mini" data-date="${c.id}">Change</button>`}</li>`).join('')||'<li class="empty" style="display:block">No one to follow up</li>';
+ const msgy=f=>f&&S.kindOf(f)==='msg',FC=F.filter(x=>!msgy(x[1])),FM=F.filter(x=>msgy(x[1])),aut=S.state.settings.auto.mode==='auto',none=t=>`<li class="empty" style="display:block">${t}</li>`;
+ $('#seeC').textContent='See all '+FC.length;$('#seeM').textContent='See all '+FM.length;$('#fuMp').textContent=aut?'Pulse sends these by itself':'WhatsApp, one tap to send';
+ const fr=([c,f],b)=>`<li><button title="Change the date" data-date="${c.id}" class="tm ${f&&f.due<Shell.midnight()?'neg':''}">${f?Shell.dayName(f.due):'No date'}</button><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${esc(c.phone)}${f&&f.owner==='jarvis'?' · with Jarvis':f&&f.step>1?' · message '+f.step:''}</small></span><span class="fb">${b}</span></li>`;
+ $('#fuC').innerHTML=FC.slice(0,5).map(x=>fr(x,(x[1]&&x[1].channel==='Call'&&S.canMsg(x[0])?`<button class="mini" data-kind="msg" data-f="${x[1].id}">Message instead</button>`:'')+(S.dial(x[0].phone)?`<a class="mini lime" href="tel:+${S.dial(x[0].phone)}">Call</a>`:''))).join('')||none('No one to call back');
+ $('#fuM').innerHTML=FM.slice(0,5).map(x=>{const f=x[1],m=S.state.msgs.find(m=>m.id==='fol_'+f.id&&m.state==='ready');return fr(x,f.owner==='jarvis'?`<button class="mini" data-take="${f.id}">Take over</button>`:`<button class="mini" data-kind="call" data-f="${f.id}">Call instead</button>`+(aut||!m||f.due>=Shell.midnight(1)?'':`<a class="mini lime" href="${esc(Shell.waLink(x[0],S.msgText(m)))}" target="_blank" rel="noopener" data-sent="${m.id}">Send</a>`))}).join('')||none('No messages planned');
 
  $('#strip').innerHTML=S.STATUSES.map(s=>`<a class="kpi stc ${s.ki}" style="--d:${s.dot}" href="/clients?status=${s.k}"><div class="k-l">${s.n}</div><div class="k-v num">${st.by[s.k]}</div><small>${s.d}</small></a>`).join('');
 
@@ -112,6 +115,8 @@ document.addEventListener('click',e=>{
  const pk=e.target.closest('[data-pick]');if(pk){pick=pk.dataset.pick;setTimeout(()=>{render();$('#call').scrollIntoView({block:'nearest'})});return}
  const mt=e.target.closest('[data-meet]');if(mt){Shell.setStatus(mt.dataset.meet,'meeting');return}
  const dt=e.target.closest('[data-date]');if(dt){Shell.setStatus(dt.dataset.date,'followup');return}
+ const kd=e.target.closest('[data-kind]');if(kd){Shell.swapKind(kd.dataset.f,kd.dataset.kind);return}
+ const sn=e.target.closest('[data-sent]');if(sn){Shell.sentByMe(sn.dataset.sent);return}
  const gv=e.target.closest('[data-give]');if(gv){Shell.setStatus(gv.dataset.give,'followup',false,'jarvis');return}
  const ac=e.target.closest('[data-act]');if(ac){act(ac.dataset.act,ac.dataset.v);return}
  const tk=e.target.closest('[data-take]');if(tk){Shell.takeOver(tk.dataset.take);return}

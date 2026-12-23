@@ -15,6 +15,7 @@
   <select class="in" id="fSvc" aria-label="Service"></select>
   <button class="btn" id="all"></button>
 </div>
+<div class="bys" id="bys" role="group" aria-label="Call or message" hidden></div>
 <div class="chips" id="when" style="margin-bottom:14px" hidden></div>
 <section class="card" id="list"></section>
 </div>
@@ -28,7 +29,8 @@
 const S=Store,$=s=>document.querySelector(s),esc=S.esc,PAGE=100;
 const old={open:'all',won:'accepted',lost:'rejected',quoted:'followup',negotiating:'followup'};
 let st=new URLSearchParams(location.search).get('status')||'all';st=old[st]||st;if(st!=='all'&&S.ORDER[st]==null)st='all';
-const F={status:st,text:'',cat:'',svc:'',when:'all'};let show=PAGE;
+const F={status:st,text:'',cat:'',svc:'',when:'all'};let show=PAGE;F.by=['call','msg'].includes(new URLSearchParams(location.search).get('by'))?new URLSearchParams(location.search).get('by'):'';
+const way=n=>n&&S.kindOf(n)==='msg'?'msg':'call';
 $('#fCat').innerHTML='<option value="">All categories</option>'+S.LISTS.categories.map(c=>`<option>${esc(c)}</option>`).join('');
 $('#fSvc').innerHTML='<option value="">All services</option>'+S.LISTS.services.map(c=>`<option>${esc(c)}</option>`).join('');
 const WHEN=[['all','All follow-ups',()=>true],['due','Today and overdue',f=>f&&f.due<Shell.midnight(1)],['tom','Tomorrow',f=>f&&f.due>=Shell.midnight(1)&&f.due<Shell.midnight(2)],['later','Later',f=>f&&f.due>=Shell.midnight(2)],['none','No date',f=>!f]];
@@ -39,7 +41,7 @@ function rows(){
  const R=S.clients().filter(c=>{
   c._n=S.closed(c.status)?null:next[c.id]||null;
   if(F.status!=='all'&&c.status!==F.status)return false;
-  if(F.status==='followup'&&!WHEN.find(w=>w[0]===F.when)[2](c._n))return false;
+  if(F.status==='followup'&&(!WHEN.find(w=>w[0]===F.when)[2](c._n)||(F.by&&way(c._n)!==F.by)))return false;
   if(F.cat&&c.category!==F.cat)return false;
   if(F.svc&&c.service!==F.svc)return false;
   return !t||(c.name+' '+c.contact+' '+c.phone+' '+c.notes).toLowerCase().includes(t)||(num.length>3&&c.phone.replace(/\D/g,'').includes(num))});
@@ -49,14 +51,14 @@ function rows(){
 function render(){
  const by=S.stats().by,total=S.clients().length,R=rows(),fu=F.status==='followup';
  $('#ttl').textContent=F.status==='all'?'Clients':fu?'Follow-ups':F.status==='meeting'?'Meetings booked':S.name(F.status)+' clients';
- $('#sub').textContent=F.status==='all'?'Pick a status to see only those clients':fu?by.followup+' to call back, soonest first':'Showing '+by[F.status]+' of '+total+' clients';
+ $('#sub').textContent=F.status==='all'?'Pick a status to see only those clients':fu?'Soonest first':'Showing '+by[F.status]+' of '+total+' clients';
  $('#strip').innerHTML=S.STATUSES.map(s=>`<button class="kpi stc ${s.ki} ${F.status===s.k?'on':''}" aria-pressed="${F.status===s.k}" style="--d:${s.dot}" data-tab="${s.k}"><div class="k-l">${s.n}</div><div class="k-v num">${by[s.k]}</div><small>${s.d}</small></button>`).join('');
  $('#all').textContent=(F.status==='all'?'All ':'Show all ')+total;$('#all').classList.toggle('pri',F.status==='all');
  const x=S.strays().length;$('#stray').hidden=!(fu&&x);
  if(fu&&x)$('#stray').innerHTML=`<span><b>${x} more ${x===1?'client has':'clients have'} a call-back planned from before</b>, but ${x===1?'is':'are'} still marked New or Contacted.</span><button class="btn pri" id="adopt">Move ${x===1?'it':'them'} to Follow up</button>`;
- $('#when').hidden=!fu;
- if(fu){const N=S.clients().filter(c=>c.status==='followup').map(c=>S.nextFollowup(c.id));$('#when').innerHTML=WHEN.map(w=>`<button class="${F.when===w[0]?'on':''}" data-when="${w[0]}">${w[1]} (${N.filter(w[2]).length})</button>`).join('')}
- $('#list').innerHTML=(R.slice(0,show).map(c=>{const n=c._n,d=S.dial(c.phone);return `<div class="cl"><button class="nm" data-id="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.contact,c.service].filter(Boolean).join(' · '))}</small></button>${d?`<a class="num" href="tel:+${d}">${esc(c.phone)}</a>`:`<span class="num">${esc(c.phone||'No phone')}</span>`}<small class="${n&&n.due<Shell.midnight()?'neg':''}">${c.status==='rejected'?'Closed, no follow-up':n&&n.channel==='Meeting'?'Meeting: '+S.when(n.due):n?'Follow up: '+(n.due<Shell.midnight()?'overdue, '+S.date(n.due):Shell.dayName(n.due))+(n.owner==='jarvis'?`, Jarvis ${n.channel==='Email'?'emails':'messages'}`:''):c.status==='followup'?'Follow up, no date':c.retryAt&&['new','notcontacted'].includes(c.status)?`No answer ${c.tries} ${c.tries===1?'time':'times'}. Next try: ${Shell.dayName(c.retryAt)}`:['new','notcontacted'].includes(c.status)?'To call':'No follow-up'}${c.status==='followup'&&(S.state.settings.jarvis.linked||(n&&n.owner==='jarvis'))?`<button class="jv" ${n&&n.owner==='jarvis'?`data-take="${n.id}">Take over`:`data-give="${c.id}">Give to Jarvis`}</button>`:''}</small><div class="pk">${S.STATUSES.map(s=>`<button class="${c.status===s.k?'on':''}" aria-pressed="${c.status===s.k}" style="--d:${s.dot}" data-set="${c.id}" data-k="${s.k}">${s.n}</button>`).join('')}</div></div>`}).join('')||'<p class="empty">No clients here</p>')
+ $('#when').hidden=$('#bys').hidden=!fu;
+ if(fu){const Z=S.clients().filter(c=>c.status==='followup').map(c=>S.nextFollowup(c.id)),N=Z.filter(n=>!F.by||way(n)===F.by),cn=k=>Z.filter(n=>way(n)===k).length,mv=R.filter(c=>c._n&&way(c._n)==='call'&&S.canMsg(c)&&c._n.due<Shell.midnight(1));$('#bys').innerHTML=[['','All',Z.length,'Calls and messages'],['call','To call',cn('call'),'You ring these'],['msg','To message',cn('msg'),S.state.settings.auto.mode==='auto'?'Pulse sends these':'WhatsApp']].map(b=>`<button class="${{call:'k-c',msg:'k-m'}[b[0]]||''}" aria-pressed="${F.by===b[0]}" data-by="${b[0]}"><b>${b[2]}</b><span>${b[1]}<small>${b[3]}</small></span></button>`).join('')+(F.by==='call'&&mv.length?`<button class="btn" id="mvAll">Message the ${mv.length} due today instead</button>`:'');$('#when').innerHTML=WHEN.map(w=>`<button class="${F.when===w[0]?'on':''}" data-when="${w[0]}">${w[1]} (${N.filter(w[2]).length})</button>`).join('')}
+ $('#list').innerHTML=(R.slice(0,show).map(c=>{const n=c._n,d=S.dial(c.phone);return `<div class="cl"><button class="nm" data-id="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.contact,c.service].filter(Boolean).join(' · '))}</small></button>${d?`<a class="num" href="tel:+${d}">${esc(c.phone)}</a>`:`<span class="num">${esc(c.phone||'No phone')}</span>`}<small class="${n&&n.due<Shell.midnight()?'neg':''}">${c.status==='rejected'?'Closed, no follow-up':n&&n.channel==='Meeting'?'Meeting: '+S.when(n.due):n?(way(n)==='msg'?'<b class="wy k-m">Message</b> ':'<b class="wy k-c">Call</b> ')+(n.due<Shell.midnight()?'overdue, '+S.date(n.due):Shell.dayName(n.due))+(n.owner==='jarvis'?`, Jarvis ${n.channel==='Email'?'emails':'messages'}`:''):c.status==='followup'?'Follow up, no date':c.retryAt&&['new','notcontacted'].includes(c.status)?`No answer ${c.tries} ${c.tries===1?'time':'times'}. Next try: ${Shell.dayName(c.retryAt)}`:['new','notcontacted'].includes(c.status)?'To call':'No follow-up'}${c.status==='followup'&&(S.state.settings.jarvis.linked||(n&&n.owner==='jarvis'))?`<button class="jv" ${n&&n.owner==='jarvis'?`data-take="${n.id}">Take over`:`data-give="${c.id}">Give to Jarvis`}</button>`:''}${n&&n.owner==='me'&&n.channel!=='Meeting'&&(way(n)==='msg'||S.canMsg(c))?`<button class="jv" data-kind="${way(n)==='msg'?'call':'msg'}" data-f="${n.id}">${way(n)==='msg'?'Call instead':'Message instead'}</button>`:''}</small><div class="pk">${S.STATUSES.map(s=>`<button class="${c.status===s.k?'on':''}" aria-pressed="${c.status===s.k}" style="--d:${s.dot}" data-set="${c.id}" data-k="${s.k}">${s.n}</button>`).join('')}</div></div>`}).join('')||'<p class="empty">No clients here</p>')
   +(R.length>show?`<p class="empty"><button class="btn" id="moreB">Show more (${R.length-show} left)</button></p>`:'');
 }
 function tab(k){F.status=k;F.when='all';show=PAGE;const u=new URL(location);u.searchParams.set('status',k);history.replaceState(null,'',u);render()}
@@ -65,6 +67,9 @@ document.addEventListener('click',e=>{
  const t=e.target.closest('[data-tab]');if(t){tab(t.dataset.tab);return}
  if(e.target.closest('#all')){F.text=F.cat=F.svc='';$('#q').value=$('#fCat').value=$('#fSvc').value='';tab('all');return}
  const w=e.target.closest('[data-when]');if(w){F.when=w.dataset.when;show=PAGE;render();return}
+ const by=e.target.closest('[data-by]');if(by){F.by=by.dataset.by;show=PAGE;const u=new URL(location);F.by?u.searchParams.set('by',F.by):u.searchParams.delete('by');history.replaceState(null,'',u);render();return}
+ const kd=e.target.closest('[data-kind]');if(kd){Shell.swapKind(kd.dataset.f,kd.dataset.kind);return}
+ if(e.target.closest('#mvAll')){const L=rows().filter(c=>c._n&&way(c._n)==='call'&&S.canMsg(c)&&c._n.due<Shell.midnight(1)).map(c=>c._n.id);if(confirm(`Send WhatsApp messages to these ${L.length} clients instead of calling?`))Shell.swapKind(L,'msg');return}
  if(e.target.closest('#adopt')){const r=S.adoptFollowups();Shell.toast(r.n+' moved to Follow up');return}
  if(e.target.closest('#moreB')){show+=PAGE;render();return}
  const tk=e.target.closest('[data-take]');if(tk){Shell.takeOver(tk.dataset.take);return}

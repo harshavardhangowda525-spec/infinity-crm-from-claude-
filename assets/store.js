@@ -68,6 +68,8 @@
       auto: {
         spread: false, perDay: 15, retry: true, retryDays: 2, retryMax: 4, morning: true, remind: true, missed: true,
         leads: true, projects: true, quotes: true, weekly: true, backup: true,
+        series: true, seriesDays: [3, 7],      // days before message 2 and message 3
+        lines: ['We are checking in about your website.', 'Would you like to see some websites we made for businesses like yours?', 'Is this still something you want to do? If now is not a good time, just tell us.'],
         mode: 'tap', siteKey: ''        // mode: 'tap' = you press send in your own WhatsApp, 'auto' = official WhatsApp sends
       }
     };
@@ -188,7 +190,7 @@
   function plan(c, o, by) {
     openFus(c.id).forEach(f => closeFu(f, 'Replaced by a new date'));
     const meet = c.status === 'meeting';
-    if (+o.due) addFollowup({ clientId: c.id, due: +o.due, channel: meet ? 'Meeting' : o.channel === 'Meeting' ? 'Call' : o.channel || 'Call', owner: meet ? 'me' : o.owner, send: !meet && o.send, note: o.note || '', by }, true);
+    if (+o.due) addFollowup({ clientId: c.id, id: o.fid, due: +o.due, channel: meet ? 'Meeting' : o.channel === 'Meeting' ? 'Call' : o.channel || 'Call', owner: meet ? 'me' : o.owner, send: !meet && o.send, note: o.note || '', by }, true);
   }
   /* The result of a call: 'noanswer' or a status. Always counts as one call. o: { due, day, token } */
   function logCall(id, result, o = {}) {
@@ -244,7 +246,20 @@
   }
 
   /* ---------- old call-backs: spread them over the next days ---------- */
-  const lateCalls = day => S.followups.filter(f => { if (f.done || f.owner !== 'me' || f.channel === 'Meeting' || f.send || f.due >= day) return false; const c = client(f.clientId); return c && !closed(c.status); });
+  /* a follow-up is a 'meeting', a 'msg' (WhatsApp) or a 'call'. No phone number to message: it is a call. */
+  const kindOf = f => f.channel === 'Meeting' ? 'meeting' : f.owner === 'jarvis' || (f.channel === 'WhatsApp' && canMsg(client(f.clientId))) ? 'msg' : 'call';
+  /* moves follow-ups between the call list and the message list. Your own note is never sent: it is kept in memo. */
+  function setKind(ids, kind) {
+    const L = [].concat(ids).map(id => S.followups.find(f => f.id === id)).filter(f => f && !f.done && f.channel !== 'Meeting'); let n = 0;
+    L.forEach(f => {
+      if (kind === 'msg') { if (!canMsg(client(f.clientId)) || (f.owner === 'me' && f.channel === 'WhatsApp' && f.send)) return; f.owner = 'me'; f.channel = 'WhatsApp'; f.send = 1; f.memo = f.note; f.note = ''; f.step = 1; S.msgs = S.msgs.filter(m => m.id !== 'fol_' + f.id || m.state === 'sent'); }
+      else toCall(f);
+      n++;
+    });
+    emit(); return { ok: true, n };
+  }
+  function toCall(f) { f.owner = 'me'; f.channel = 'Call'; f.note = f.memo || (f.send ? '' : f.note); delete f.send; delete f.memo; delete f.step; }
+  const lateCalls = day => S.followups.filter(f => { if (f.done || kindOf(f) !== 'call' || f.due >= day) return false; const c = client(f.clientId); return c && !closed(c.status); });
   function spread(o = {}) {
     const day = dayStart(o), per = Math.max(1, S.settings.auto.perDay | 0), late = lateCalls(day).sort((a, b) => b.due - a.due), load = {}, moves = [];
     const key = t => new Date(t).setHours(0, 0, 0, 0);
@@ -279,7 +294,7 @@
     day: { n: 'Meeting tomorrow', cat: 'UTILITY', tpl: 'pulse_meeting_tomorrow', x: `Hello {{1}}, this is ${BRAND}. A reminder of our meeting tomorrow, {{2}}, at {{3}}. Does the time still work for you?`, eg: ['Asha', '5 Jan', '11:00 am'] },
     soon: { n: 'Meeting today', cat: 'UTILITY', tpl: 'pulse_meeting_today', x: `Hello {{1}}, this is ${BRAND}. See you today at {{2}} for our meeting. Reply here if anything changes.`, eg: ['Asha', '4:00 pm'] },
     missed: { n: 'Missed call', cat: 'MARKETING', tpl: 'pulse_missed_call', ask: 1, x: `Hello {{1}}, this is ${BRAND}. We tried calling you about a website for your business. When is a good time to talk? Reply STOP if you don’t want messages from us.`, eg: ['Asha'] },
-    follow: { n: 'Follow-up', cat: 'MARKETING', tpl: 'pulse_follow_up', x: `Hello {{1}}, this is ${BRAND}. {{2}} Reply here, or tell us a good time to call.`, eg: ['Asha', 'We are checking in about your website.'] },
+    follow: { n: 'Follow-up', cat: 'MARKETING', tpl: 'pulse_follow_up', x: `Hello {{1}}, this is ${BRAND}. {{2}} Reply here, or tell us a good time to call. Reply STOP if you don’t want messages from us.`, eg: ['Asha', 'We are checking in about your website.'] },
     pay: { n: 'Payment', cat: 'UTILITY', tpl: 'pulse_payment', x: `Hello {{1}}, a reminder from ${BRAND}: {{2}} is due for your {{3}} project. Please tell us once it is paid. Thank you.`, eg: ['Asha', '₹12,500', 'Website'] },
     quote: { n: 'Quote', cat: 'UTILITY', tpl: 'pulse_quote', x: `Hello {{1}}, here is the quote you asked for from ${BRAND}. {{2}}, total {{3}}: {{4}} Tell us if you have any questions.`, eg: ['Asha', 'Website', '₹25,000', 'https://pulse-crm-alpha.vercel.app/api/quote?t=example'] }
   };
@@ -294,10 +309,10 @@
   function sweep() {
     const now = Date.now(), A = S.settings.auto, want = new Map(), byId = new Map(S.clients.map(c => [c.id, c]));
     S.followups.forEach(f => {
-      if (f.done || !(f.channel === 'Meeting' || f.send)) return;
+      if (f.done || !(f.channel === 'Meeting' || (f.owner === 'me' && f.channel === 'WhatsApp'))) return;
       const c = byId.get(f.clientId); if (!canMsg(c) || closed(c.status)) return;
       const hi = one(c.contact || c.name);
-      if (f.send) { want.set('fol_' + f.id, { kind: 'follow', at: f.due, vars: [hi, one(f.note) || 'We are checking in about your website.'], c, f }); return; }
+      if (f.channel === 'WhatsApp') { want.set('fol_' + f.id, { kind: 'follow', at: f.due, vars: [hi, (f.send && one(f.note)) || line(f.step)], c, f }); return; }
       if (!A.remind || f.due <= now) return;
       let a = f.due - DAY; const h = new Date(a).getHours();
       if (h < OPEN_H) a = hour(a, OPEN_H); else if (h >= SHUT_H) a = hour(a, 20, 30);
@@ -329,21 +344,39 @@
     if (!silent) emit(); return { ok: true, id };
   }
   const SITE = 'https://pulse-crm-alpha.vercel.app';
+  const line = step => one(S.settings.auto.lines[(step || 1) - 1]) || 'We are checking in about your website.';
+  /* after a follow-up message: the next one, or a call once all of them went out. A reply stops it. */
+  function nextStep(f, o) {
+    const A = S.settings.auto, c = client(f.clientId), step = f.step || 1; if (!A.series || closed(c.status) || c.status === 'meeting' || openFus(c.id).length) return;
+    const more = step < A.lines.length, days = more ? A.seriesDays[step - 1] || 3 : 2;
+    const n = addFollowup({ id: f.id + 'n', clientId: c.id, due: workday(dayStart(o) + days * DAY + 11 * HOUR), channel: more ? 'WhatsApp' : 'Call', send: more, owner: 'me', note: more ? '' : `No reply to ${step} messages` }, true);
+    if (n && more) n.step = step + 1;
+  }
+  /* the client answered: no more automatic messages, and you call them today */
+  function theyReplied(id, text, silent) {
+    const c = client(id); if (!c) return;
+    openFus(id).filter(f => kindOf(f) === 'msg').forEach(f => closeFu(f, 'They replied'));
+    if (!c.noMsg && !closed(c.status) && c.status !== 'meeting' && !openFus(id).some(f => f.due < new Date().setHours(23, 59, 59, 999))) addFollowup({ clientId: id, due: Date.now(), channel: 'Call', owner: 'me', note: 'They replied' + (text ? ': ' + one(text).slice(0, 200) : '') }, true);
+    if (!silent) emit();
+  }
   function sentMsg(m, by, o) {
     m.state = 'sent'; m.doneAt = Date.now(); m.by = by; delete m.err; const c = client(m.clientId); if (!c) return;
     log(c.id, 'me', 'message', `WhatsApp ${by === 'auto' ? 'sent by Pulse' : 'sent'}: ${msgText(m)}`);
-    if (m.kind === 'follow') { const f = S.followups.find(f => f.id === m.ref); if (f && !f.done) { f.done = true; f.doneAt = Date.now(); f.doneBy = 'me'; f.outcome = 'Message sent'; } }
+    if (m.kind === 'follow') { const f = S.followups.find(f => f.id === m.ref); if (f && !f.done) { f.done = true; f.doneAt = Date.now(); f.doneBy = 'me'; f.outcome = 'Message sent'; nextStep(f, o); } }
     if (m.kind === 'quote' && S.settings.auto.quotes && !closed(c.status) && !openFus(c.id).length) addFollowup({ clientId: c.id, due: workday(dayStart(o) + 2 * DAY + 11 * HOUR), channel: 'Call', owner: 'me', note: 'Ask about the quote' }, true);
     if (by === 'auto') did(`${TEMPLATES[m.kind].n} message sent to ${c.name}`, msgText(m), c.id);
   }
   function msgSent(id, o = {}) { sweep(); const m = S.msgs.find(m => m.id === id); if (!m || !['ready', 'failed'].includes(m.state)) return; const c = client(m.clientId); if (c) remember(c, o.token); sentMsg(m, 'me', o); emit(); }
   /* undo of "sent" or "skip" */
-  function msgBack(id, token) { const m = S.msgs.find(m => m.id === id); if (!m || m.by === 'auto') return; m.state = 'ready'; delete m.doneAt; delete m.by; if (token) undoLast(token); emit(); }
-  function msgStop(id) { sweep(); const m = S.msgs.find(m => m.id === id); if (!m || !['ready', 'failed'].includes(m.state)) return; m.state = 'stopped'; m.doneAt = Date.now(); if (m.kind === 'follow') { const f = S.followups.find(f => f.id === m.ref); if (f && !f.done) { delete f.send; f.channel = 'Call'; f.note = ''; } } emit(); }
-  function noMessages(id, on) { const c = client(id); if (!c) return; if (on) c.noMsg = 1; else delete c.noMsg; emit(); }
+  function msgBack(id, token) { const m = S.msgs.find(m => m.id === id); if (!m || m.by === 'auto') return; m.state = 'ready'; delete m.doneAt; delete m.by; if (token) undoLast(token);
+    const f = m.kind === 'follow' && S.followups.find(f => f.id === m.ref);
+    if (f && f.done && !closed((client(f.clientId) || {}).status)) { f.done = false; f.doneAt = f.doneBy = null; f.outcome = ''; S.followups = S.followups.filter(x => x.id !== f.id + 'n' || x.done); }
+    emit(); }
+  function msgStop(id) { sweep(); const m = S.msgs.find(m => m.id === id); if (!m || !['ready', 'failed'].includes(m.state)) return; m.state = 'stopped'; m.doneAt = Date.now(); if (m.kind === 'follow') { const f = S.followups.find(f => f.id === m.ref); if (f && !f.done) toCall(f); } emit(); }
+  function noMessages(id, on) { const c = client(id); if (!c) return; if (on) { openFus(id).filter(f => kindOf(f) === 'msg').forEach(toCall); c.noMsg = 1; } else delete c.noMsg; emit(); }
   function replyRead(id) { const r = S.replies.find(r => r.id === id); if (r) { r.done = 1; emit(); } }
-  /* Jarvis's open follow-ups become calls of yours, and Jarvis is switched off */
-  function jarvisOff() { const l = S.followups.filter(f => !f.done && f.owner === 'jarvis'); l.forEach(f => { f.owner = 'me'; f.channel = 'Call'; }); S.settings.jarvis.linked = false; emit(); return { ok: true, n: l.length }; }
+  /* Jarvis's open follow-ups become messages from Pulse (or calls, without a number), and Jarvis is switched off */
+  function jarvisOff() { const l = S.followups.filter(f => !f.done && f.owner === 'jarvis'); S.settings.jarvis.linked = false; l.forEach(f => { if (!canMsg(client(f.clientId))) toCall(f); }); setKind(l.filter(f => f.owner === 'jarvis').map(f => f.id), 'msg'); return { ok: true, n: l.length }; }
 
   /* ---------- projects and payments ----------
      { id, clientId, service, total, stage 0–4 (steps finished), deliver, payBy, payments: [{ id, at, amount }], auto } */
@@ -443,7 +476,7 @@
       if (S.replies.some(r => r.id === x.id)) return null;
       const c = S.clients.find(c => tail(c.phone) && tail(c.phone) === tail('+' + x.from)), text = String(x.text || '').slice(0, 2000);
       S.replies.push({ id: x.id, from: x.from, clientId: c ? c.id : '', name: c ? c.name : one(x.name).slice(0, 80), text, at: +x.at || Date.now() }); S.replies = S.replies.slice(-200);
-      if (c) { log(c.id, 'me', 'message', 'They replied: ' + text); if (/^\s*(stop|unsubscribe|remove me)\b/i.test(text)) { c.noMsg = 1; log(c.id, 'me', 'note', 'Asked for no more messages.'); } const m = S.msgs.find(m => m.id === 'missed_' + c.id); if (m && m.state === 'ready') m.state = 'stopped'; }
+      if (c) { log(c.id, 'me', 'message', 'They replied: ' + text); const had = openFus(c.id).some(f => kindOf(f) === 'msg'); if (/^\s*(stop|unsubscribe|remove me)\b/i.test(text)) { c.noMsg = 1; log(c.id, 'me', 'note', 'Asked for no more messages.'); openFus(c.id).filter(f => f.channel === 'WhatsApp').forEach(f => closeFu(f, 'Asked for no more messages')); } const m = S.msgs.find(m => m.id === 'missed_' + c.id); if (m && m.state === 'ready') m.state = 'stopped'; if (had) theyReplied(c.id, text, true); }
       emit(); return { name: c ? c.name : one(x.name) || '+' + x.from, text };
     }
   };
@@ -578,11 +611,11 @@
   }
   /* Who to call now: follow-ups due today or earlier (a meeting shows up once its time has passed, to ask how it went), then new, then not contacted. "No answer" goes to the end. */
   function callQueue() {
-    const now = Date.now(), end = new Date().setHours(23, 59, 59, 999), next = {}, tried = {};
-    S.followups.forEach(f => { if (!f.done && (!next[f.clientId] || f.due < next[f.clientId].due)) next[f.clientId] = f; });
+    const now = Date.now(), end = new Date().setHours(23, 59, 59, 999), next = {}, tried = {}, msg = {};
+    S.followups.forEach(f => { if (!f.done && kindOf(f) === 'msg') msg[f.clientId] = 1; else if (!f.done && (!next[f.clientId] || f.due < next[f.clientId].due)) next[f.clientId] = f; });
     S.calls.forEach(x => { if (sameDay(x.at, now) && x.k === 'notcontacted') tried[x.clientId] = x.at; });
     return S.clients.filter(c => !closed(c.status)).map(c => ({ c, f: next[c.id] || null }))
-      .filter(q => (q.f ? q.f.owner === 'me' && !q.f.send && q.f.due <= (q.f.channel === 'Meeting' ? now : end) : (q.c.status === 'new' || q.c.status === 'notcontacted') && !(S.settings.auto.retry && (spent(q.c) || q.c.retryAt > end))))
+      .filter(q => (q.f ? q.f.due <= (q.f.channel === 'Meeting' ? now : end) : !msg[q.c.id] && (q.c.status === 'new' || q.c.status === 'notcontacted') && !(S.settings.auto.retry && (spent(q.c) || q.c.retryAt > end))))
       .sort((a, b) => (tried[a.c.id] || 0) - (tried[b.c.id] || 0) || (a.f ? 0 : a.c.retryAt ? 1 : 2) - (b.f ? 0 : b.c.retryAt ? 1 : 2) || (a.f ? a.f.due - b.f.due : ORDER[a.c.status] - ORDER[b.c.status] || b.c.createdAt - a.c.createdAt));
   }
 
@@ -689,7 +722,7 @@
 
   /* ---------- operations: the only way state changes. Same code runs in the browser and on the server. ---------- */
   const OPS = { logCall, undoLast, countCalls, adoptFollowups, addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset, importClients,
-    spread, undoSpread, dropLead, tryAgain, queueMsg, msgSent, msgBack, msgStop, noMessages, replyRead, jarvisOff, addProject, updateProject, addPayment, removePayment, deleteProject, saveQuote };
+    setKind, theyReplied, spread, undoSpread, dropLead, tryAgain, queueMsg, msgSent, msgBack, msgStop, noMessages, replyRead, jarvisOff, addProject, updateProject, addPayment, removePayment, deleteProject, saveQuote };
   function applyOp(nm, args) {
     if (!Object.prototype.hasOwnProperty.call(OPS, nm)) throw new Error('Unknown operation ' + nm);
     return OPS[nm].apply(null, Array.isArray(args) ? args : []);
@@ -699,7 +732,7 @@
     STATUSES, ORDER, LISTS, closed, spoke, texts, dated, dupFinder, dial, strays, callQueue, callsToday, DAY, HOUR, esc, inr, inrFull, time, date, when, rel, sameDay, name,
     get state() { return S; }, on: f => (subs.add(f), () => subs.delete(f)),
     client, clients, followups, nextFollowup, activity, alerts, stats,
-    TEMPLATES, STAGES, PLANS, SITE, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, monday, bestTime, today, ampm, srv,
+    kindOf, line, TEMPLATES, STAGES, PLANS, SITE, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, monday, bestTime, today, ampm, srv,
     jarvis: { queue: jarvisQueue }, exportAll, blank,
     applyOp, OPS: Object.keys(OPS),
     _set(state) { S = state; normalize(); },

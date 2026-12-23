@@ -36,37 +36,45 @@
   function ask(c, cb, how) {
     let m = $('#askM'); if (m) m.remove();
     const wa = !!S.dial(c.phone), f0 = S.nextFollowup(c.id), j = S.state.settings.jarvis.linked;
-    how = how === 'jarvis' ? (wa ? 'WhatsApp' : c.email ? 'Email' : 'me') : how || 'me';
+    let last = 'me'; try { last = localStorage.getItem('pulse.how') || 'me'; } catch (e) {}
+    how = how === 'jarvis' ? (wa ? 'WhatsApp' : c.email ? 'Email' : 'me') : how || last; if (how === 'pulse' && !S.canMsg(c)) how = 'me';
+    const f1 = f0 && S.kindOf(f0) === 'call' ? f0.note : '';
     document.body.insertAdjacentHTML('beforeend', `<div class="askw" id="askM"><div class="modal" role="dialog" aria-modal="true" aria-label="Plan a follow-up"><h2>Plan a follow-up</h2><p class="hint">${esc(c.name)}</p>
-      <span class="lbl" style="margin-top:16px">Who does it?</span><div class="chips" id="askW" style="margin:0"><button data-how="me">I’ll call</button><button data-how="pulse" ${S.canMsg(c) ? '' : 'disabled'}>Send a WhatsApp</button>${j ? `<button data-how="WhatsApp" ${wa ? '' : 'disabled'}>Jarvis: WhatsApp</button><button data-how="Email" ${c.email ? '' : 'disabled'}>Jarvis: email</button>` : ''}</div>
+      <span class="lbl" style="margin-top:16px">Call or message?</span><div class="chips" id="askW" style="margin:0"><button data-how="me">I’ll call</button><button data-how="pulse" ${S.canMsg(c) ? '' : 'disabled'}>Send WhatsApp messages</button>${j ? `<button data-how="WhatsApp" ${wa ? '' : 'disabled'}>Jarvis: WhatsApp</button><button data-how="Email" ${c.email ? '' : 'disabled'}>Jarvis: email</button>` : ''}</div>
       <p class="hint" style="margin-top:8px" id="askH"></p>
-      <label class="lbl" for="askN" id="askL" style="margin-top:12px"></label><input class="in" id="askN" maxlength="300" value="${esc(f0 ? f0.note : '')}">
+      <label class="lbl" for="askN" id="askL" style="margin-top:12px"></label><input class="in" id="askN" maxlength="300" value="${esc(how === 'me' ? f1 : '')}">
       <label class="lbl" for="askT" style="margin-top:12px">Time (optional)</label><input class="in" type="time" id="askT">
       <span class="lbl" style="margin-top:14px">When?</span><div class="chips" style="margin:0 0 14px">${[['Today', 0], ['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7]].map(o => `<button data-due="${o[1]}">${o[0]}</button>`).join('')}<button data-due="none">No date</button></div>
       <label class="lbl" for="askD">Or pick a date</label><input class="in" type="date" id="askD" min="${isoDay(Date.now())}"><div class="btns"><button class="btn pri" id="askOk">Save date</button><button class="btn" id="askNo">Cancel</button></div></div></div>`);
     m = $('#askM'); const back = document.activeElement, shut = () => { m.remove(); removeEventListener('keydown', key, true); if (back && back.isConnected) back.focus(); };
     const key = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
-    const paint = () => { $$('[data-how]', m).forEach(b => b.classList.toggle('on', b.dataset.how === how)); $('#askH', m).textContent = how === 'me' ? 'This goes on your call list.' : how === 'pulse' ? 'They read: “Hello ' + (c.contact || c.name) + ', this is Infinity Web & Apps.” Then your line.' : 'Jarvis only sends messages. It never calls.'; $('#askL', m).textContent = how === 'me' ? 'What to talk about (optional)' : how === 'pulse' ? 'Your line (empty = “We are checking in about your website.”)' : 'What should Jarvis say? (empty = a simple check-in)'; $('[data-due="none"]', m).hidden = how !== 'me'; };
+    const paint = () => { $$('[data-how]', m).forEach(b => b.classList.toggle('on', b.dataset.how === how)); $('#askH', m).textContent = how === 'me' ? 'This goes on your call list.' : how === 'pulse' ? 'They read: “Hello ' + (c.contact || c.name) + ', this is Infinity Web & Apps.” Then your line.' + (S.state.settings.auto.series ? ` If they don’t reply, Pulse plans ${S.state.settings.auto.lines.length - 1} more messages, then a call.` : '') : 'Jarvis only sends messages. It never calls.'; $('#askL', m).textContent = how === 'me' ? 'What to talk about (optional)' : how === 'pulse' ? 'Your line (empty = “' + S.line(1) + '”)' : 'What should Jarvis say? (empty = a simple check-in)'; $('[data-due="none"]', m).hidden = how !== 'me'; $('[data-due="0"]', m).textContent = how === 'pulse' ? 'Now' : 'Today'; };
     const on = day => $('#askT', m).value ? at(isoDay(day), $('#askT', m).value) : dueOn(day);
-    const done = due => { const o = { due, owner: how === 'me' || how === 'pulse' ? 'me' : 'jarvis', send: how === 'pulse', channel: how === 'me' ? 'Call' : how === 'pulse' ? 'WhatsApp' : how, note: $('#askN', m).value.trim() }; shut(); cb(o); };
+    const done = due => { try { if (how === 'me' || how === 'pulse') localStorage.setItem('pulse.how', how); } catch (e) {}
+      const o = { due, owner: how === 'me' || how === 'pulse' ? 'me' : 'jarvis', send: how === 'pulse', channel: how === 'me' ? 'Call' : how === 'pulse' ? 'WhatsApp' : how, note: $('#askN', m).value.trim() }; shut(); cb(o); };
     addEventListener('keydown', key, true); paint(); $('[data-due="1"]', m).focus();
     m.onclick = e => {
-      const w = e.target.closest('[data-how]'); if (w) { how = w.dataset.how; paint(); return; }
+      const w = e.target.closest('[data-how]'); if (w) { const n = $('#askN', m); if (n.value === f1) n.value = ''; how = w.dataset.how; if (how === 'me' && !n.value) n.value = f1; paint(); return; }
       const b = e.target.closest('[data-due]');
-      if (b) done(b.dataset.due === 'none' ? null : on(midnight(+b.dataset.due)));
+      if (b) done(b.dataset.due === 'none' ? null : how === 'pulse' && b.dataset.due === '0' && !$('#askT', m).value ? Date.now() : on(midnight(+b.dataset.due)));
       else if (e.target.id === 'askOk') { const v = $('#askD', m).value; if (v) done(on(new Date(v + 'T00:00').getTime())); else $('#askD', m).focus(); }
       else if (e.target === m || e.target.id === 'askNo') shut();
     };
   }
+  /* moves a follow-up (or several) between the call list and the message list */
+  function swapKind(ids, kind) { const r = S.setKind(ids, kind), one = r.n === 1; if (!r.n) { toast('No phone number to message'); return; } toast(kind === 'msg' ? `${one ? 'Moved' : r.n + ' moved'} to messages. ${S.state.settings.auto.mode === 'auto' ? 'Pulse sends ' + (one ? 'it.' : 'them.') : 'Send from Messages.'}` : `${one ? 'Moved' : r.n + ' moved'} to your call list`, () => S.setKind(ids, kind === 'msg' ? 'call' : 'msg')); }
   function takeOver(id) { const f = S.state.followups.find(x => x.id === id), c = f && S.client(f.clientId); if (!c) return; S.reassign(id, 'me'); toast(`${c.name} is yours to call. Jarvis won’t message them.`); }
   /* call: true when this is the result of a call from the Today page */
   function nextTry(id) { const c = S.client(id), f = S.followups({ clientId: id, done: false }).find(f => f.owner === 'me' && f.channel === 'Call'), t = c.retryAt || (c.tries && f && f.due); return !S.state.settings.auto.retry || c.status === 'meeting' ? 'Moved to the end of the list.' : t ? 'Next try: ' + S.when(t) + '.' : `That was try ${c.tries}. See “Needs you”.`; }
   function setStatus(id, to, call, how) {
     const c = S.client(id); if (!c || (!call && c.status === to && !S.dated(to))) return;
     const nm = c.name, go = p => {
-      const o = Object.assign({ day: midnight(), token: token() }, p || {}), due = o.due;
+      const o = Object.assign({ day: midnight(), token: token() }, p || {}), due = o.due; o.fid = 'f_' + o.token;
       if (call) S.logCall(id, to, o); else S.setStatus(id, to, 'me', o);
-      toast(`${nm}: ` + (to === 'noanswer' ? 'no answer. ' + nextTry(id) : S.name(to) + (to === 'rejected' ? '. No more follow-ups.' : due && to === 'meeting' ? ', ' + S.when(due) : due ? ', ' + dayName(due).toLowerCase() + (o.send ? '. The message is in Messages.' : o.owner === 'jarvis' ? `. Jarvis will ${o.channel === 'Email' ? 'email' : 'WhatsApp'} them.` : '') : '')), () => S.undoLast(o.token));
+      toast(`${nm}: ` + (to === 'noanswer' ? 'no answer. ' + nextTry(id) : S.name(to) + (to === 'rejected' ? '. No more follow-ups.' : due && to === 'meeting' ? ', ' + S.when(due) : due ? ', ' + dayName(due).toLowerCase() + (o.send ? (S.state.settings.auto.mode === 'auto' ? '. Pulse sends the message.' : '. Send it from Messages.') : o.owner === 'jarvis' ? `. Jarvis will ${o.channel === 'Email' ? 'email' : 'WhatsApp'} them.` : '') : '')), () => S.undoLast(o.token));
+      /* "Now" with one-tap sending: open WhatsApp straight away */
+      const m = o.send && due <= Date.now() && S.state.settings.auto.mode !== 'auto' && S.state.msgs.find(m => m.id === 'fol_' + o.fid && m.state === 'ready');
+      if (m) { window.open(waLink(c, S.msgText(m)), '_blank', 'noopener'); sentByMe(m.id); }
     };
     if (to === 'followup') ask(c, go, how); else if (to === 'meeting') askMeeting(c, go); else go();
   }
@@ -221,8 +229,8 @@
       ${c.status === 'rejected' ? `<section class="card"><div class="ch"><div><h3>Why did they say no?</h3><p>Optional, for your own notes</p></div></div>
         <div class="chips" id="lostR">${LOST.map(r => `<button type="button" class="${c.lostReason === r ? 'on' : ''}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></section>` : ''}
       <section class="card"><div class="ch"><div><h3>Follow-ups</h3><p>${shut ? `${S.name(c.status)}, so no follow-up needed` : (pend.length ? pend.length + ' planned' : 'Nothing planned') + '. Planning one moves the client to Follow up, or to Meeting booked.'}</p></div></div>
-        ${pend.map(f => `<div class="fu" data-f="${f.id}"><div class="tx"><b class="${f.due < Date.now() ? 'neg' : ''}">${f.channel} · ${S.when(f.due)}</b> ${who(f.owner)}<small>${esc(f.note || '—')}</small></div>
-          <div style="display:flex;gap:6px">${f.channel === 'Meeting' ? '<button class="mini" data-remeet>Change</button>' : f.send ? `<button class="mini" data-nosend="${f.id}">I’ll call instead</button>` : !S.state.settings.jarvis.linked && f.owner === 'me' ? '' : `<button class="mini" data-swap="${f.id}" title="Reassign">${f.owner === 'jarvis' ? 'Take over' : 'Give to Jarvis'}</button>`}<button class="mini lime" data-done="${f.id}">Done</button></div>
+        ${pend.map(f => `<div class="fu" data-f="${f.id}"><div class="tx"><b class="${f.due < Date.now() ? 'neg' : ''}">${f.channel} · ${S.when(f.due)}</b> ${who(f.owner)}<small>${esc(S.kindOf(f) === 'msg' && f.owner === 'me' ? (f.send && f.note) || S.line(f.step) : f.note || '—')}${f.step ? ` · message ${f.step}` : ''}</small></div>
+          <div style="display:flex;gap:6px">${f.channel === 'Meeting' ? '<button class="mini" data-remeet>Change</button>' : S.kindOf(f) === 'msg' && f.owner === 'me' ? `<button class="mini" data-kind="call" data-f1="${f.id}">Call instead</button>` : f.owner === 'me' && S.canMsg(c) ? `<button class="mini" data-kind="msg" data-f1="${f.id}">Message instead</button>` : !S.state.settings.jarvis.linked && f.owner === 'me' ? '' : `<button class="mini" data-swap="${f.id}" title="Reassign">${f.owner === 'jarvis' ? 'Take over' : 'Give to Jarvis'}</button>`}<button class="mini lime" data-done="${f.id}">Done</button></div>
           <div class="close"><input class="in" placeholder="How did it go? (optional)" aria-label="Outcome"><button class="mini lime" data-save="${f.id}">Save</button></div></div>`).join('')}
         ${done.map(f => `<div class="fu" style="opacity:.55"><div class="tx"><b>✓ ${f.channel} · ${S.when(f.doneAt || f.due)}</b> ${who(f.doneBy || f.owner)}<small>${esc(f.outcome || f.note || '')}</small></div></div>`).join('')}
         ${shut ? '' : `<form id="fuF" class="f" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)">
@@ -250,11 +258,11 @@
     if (!shut) {
       chips($('#u-own', d));   // Jarvis only sends messages, so picking Jarvis never leaves "Call" selected, and the other way round
       $('#u-own', d).addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.v === 'jarvis' && !S.texts($('#u-ch', d).value)) $('#u-ch', d).value = 'WhatsApp'; });
-      $('#u-ch', d).onchange = e => { if (!S.texts(e.target.value)) $('#u-own [data-v=me]', d).click(); };
+      $('#u-ch', d).onchange = e => { $('#u-note', d).placeholder = e.target.value === 'WhatsApp' ? 'What the client reads (optional)' : 'What to talk about'; if (!S.texts(e.target.value)) $('#u-own [data-v=me]', d).click(); };
     }
     $$('.stepper button', d).forEach(b => b.onclick = () => setStatus(c.id, b.dataset.st));
     $('#e-nomsg', d).onchange = e => S.noMessages(c.id, e.target.checked);
-    $$('[data-nosend]', d).forEach(b => b.onclick = () => { S.msgStop('fol_' + b.dataset.nosend); toast('Changed to a call'); });
+    $$('[data-kind]', d).forEach(b => b.onclick = () => swapKind(b.dataset.f1, b.dataset.kind));
     $$('[data-remeet]', d).forEach(b => b.onclick = () => setStatus(c.id, 'meeting'));
     $$('[data-swap]', d).forEach(b => b.onclick = () => { const f = S.state.followups.find(x => x.id === b.dataset.swap); if (f.owner === 'jarvis') takeOver(f.id); else setStatus(c.id, 'followup', false, 'jarvis'); });
     $$('[data-done]', d).forEach(b => b.onclick = () => { const r = b.closest('.fu'); r.classList.add('closing'); r.querySelector('.close input').focus(); });
@@ -264,8 +272,8 @@
     $$('[data-k]', d).forEach(i => i.onchange = () => S.updateClient(c.id, { [i.dataset.k]: i.value }));
     if (!shut) $('#fuF', d).onsubmit = e => {
       e.preventDefault(); const day = $('#u-d', d).value; if (!day) return;
-      const f = S.addFollowup({ clientId: c.id, due: new Date(day + 'T' + ($('#u-t', d).value || '11:00')).getTime(), channel: $('#u-ch', d).value, owner: $('#u-own .on', d).dataset.v, note: $('#u-note', d).value });
-      toast(f.owner === 'jarvis' ? `Jarvis will ${f.channel.toLowerCase()} ${S.when(f.due)}` : `On your list for ${S.when(f.due)}`);
+      const f = S.addFollowup({ clientId: c.id, due: new Date(day + 'T' + ($('#u-t', d).value || '11:00')).getTime(), channel: $('#u-ch', d).value, owner: $('#u-own .on', d).dataset.v, send: true, note: $('#u-note', d).value });
+      toast(f.owner === 'jarvis' ? `Jarvis will ${f.channel.toLowerCase()} ${S.when(f.due)}` : S.kindOf(f) === 'msg' ? `Message planned for ${S.when(f.due)}` : `On your list for ${S.when(f.due)}`);
     };
     $('#delC', d).onclick = () => { if (confirm(`Delete ${c.name} and all its follow-ups? This can’t be undone.`)) { S.deleteClient(c.id); closeDrawer(); toast('Client deleted'); } };
     if (keep && $('#' + keep, d) && keep !== 'u-d') $('#' + keep, d).focus();
@@ -307,5 +315,5 @@
     if (q.get('id')) (S.ready || Promise.resolve()).then(() => openClient(q.get('id')));
     if (q.get('add') != null) openAdd();
   }
-  window.Shell = { waLink, sentByMe, isoDay, openCalls, setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
+  window.Shell = { swapKind, waLink, sentByMe, isoDay, openCalls, setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
 })();

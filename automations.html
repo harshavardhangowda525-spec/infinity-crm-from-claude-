@@ -13,6 +13,7 @@
     <section class="card"><div class="ch"><div><h3>How WhatsApp messages go out</h3></div></div><div role="radiogroup" aria-label="How WhatsApp messages go out" id="mode"></div></section>
   </div>
 </div>
+<section class="card" id="ser" style="margin-bottom:14px"></section>
 <div class="grid g12 top2"><section class="card s6" id="wa"></section><section class="card s6" id="site"></section></div>
 <div class="grid g12 top2"><section class="card s6" id="bk"></section><section class="card s6" id="jv"></section></div>
 </div>
@@ -23,7 +24,7 @@
 const S=Store,$=s=>document.querySelector(s),esc=S.esc;
 const A=()=>S.state.settings.auto,local=/[?&]local\b/.test(location.search);
 const api=(u,b)=>fetch(u,b?{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{credentials:'same-origin',cache:'no-store'}).then(r=>r.json().then(j=>{if(!r.ok)throw new Error(j.error||'Something went wrong');return j}));
-const LIST=()=>[['spread','Clear old call-backs',`Each morning, missed ones move to the next free days, ${A().perDay} a day`],['retry','Retry after “No answer”',`${A().retryDays} days later at another time, stops after ${A().retryMax} tries`],['morning','Morning plan','About 9:00 am, on your phone'],['remind','Meeting reminders','The day before, and about 2 hours before'],['missed','“Tried calling you” message','Once per client after the first missed call. You tap to send each one.'],['leads','Leads from your website','Straight into New leads, with an alert'],['projects','Projects and payments','Starts when a client is Accepted. Shows payments 2 days before they’re due.'],['quotes','Quick quotes','Plans a call 2 days after sending'],['weekly','Weekly report','Sunday, about 7:00 pm'],['backup','Nightly backup','About 2:00 am, keeps the last 30']];
+const LIST=()=>[['spread','Clear old call-backs',`Each morning, missed ones move to the next free days, ${A().perDay} a day`],['retry','Retry after “No answer”',`${A().retryDays} days later at another time, stops after ${A().retryMax} tries`],['morning','Morning plan','About 9:00 am, on your phone'],['remind','Meeting reminders','The day before, and about 2 hours before'],['series','Follow-up messages',`Up to ${A().lines.length} messages, then a call. A reply stops them.`],['missed','“Tried calling you” message','Once per client after the first missed call. You tap to send each one.'],['leads','Leads from your website','Straight into New leads, with an alert'],['projects','Projects and payments','Starts when a client is Accepted. Shows payments 2 days before they’re due.'],['quotes','Quick quotes','Plans a call 2 days after sending'],['weekly','Weekly report','Sunday, about 7:00 pm'],['backup','Nightly backup','About 2:00 am, keeps the last 30']];
 let W=null,B=null,P=null,sub=null,form=false;
 function render(){
  const f=document.activeElement&&document.activeElement.dataset?document.activeElement.dataset.sw:null;
@@ -33,8 +34,12 @@ function render(){
  $('#mode').innerHTML=[['auto','Fully automatic','Official WhatsApp for businesses. Pulse sends by itself, even with your laptop off. Meta charges a small amount for each message.'+(ok?'':' Connect it below first.')],['tap','One tap','Free. Pulse writes the message and opens your own WhatsApp. You press send.']].map(o=>`<button class="opt" role="radio" aria-checked="${m===o[0]}" data-mode="${o[0]}" ${o[0]==='auto'&&!ok?'disabled':''}><b>${o[1]}</b><span>${o[2]}</span></button>`).join('');
  const j=S.state.settings.jarvis.linked,n=S.followups({owner:'jarvis',done:false}).length;
  $('#jv').innerHTML=`<div class="ch"><div><h3>Jarvis</h3><p>${j?'On. None of these automations need it.':'Off. None of these automations need it.'}</p></div></div>${n?`<p style="margin-bottom:12px">${n} ${n===1?'follow-up is':'follow-ups are'} waiting for Jarvis. If it isn’t working, nobody will do them.</p>`:''}<div class="row">${j||n?`<button class="btn pri" id="jOff">Turn Jarvis off${n?' and give them to me':''}</button>`:''}<a class="btn soft" href="/jarvis">Jarvis settings</a></div>`;
- site();
+ site();series();
 }
+function series(){
+ const el=$('#ser');if(document.activeElement&&el.contains(document.activeElement))return;const a=A(),d=[0,...a.seriesDays];
+ el.innerHTML=`<div class="ch"><div><h3>Your follow-up messages</h3><p>Each one starts with “Hello (name), this is Infinity Web &amp; Apps.” Changes save as you leave a box.</p></div></div><div class="ser">${a.lines.map((x,i)=>`<div><label class="lbl" for="ln${i}">Message ${i+1}</label><textarea class="in" id="ln${i}" data-ln="${i}" maxlength="300">${esc(x)}</textarea>${i?`<label class="hint" for="dy${i}"><input class="in" type="number" min="1" max="60" id="dy${i}" data-dy="${i-1}" value="${d[i]}"> days after message ${i}</label>`:'<p class="hint">On the day you pick, or right away with “Now”</p>'}</div>`).join('')}</div><p class="hint" style="margin-top:10px">No reply after the last one: the client goes on your call list 2 days later.</p>`}
+document.addEventListener('change',e=>{const d=e.target.dataset||{};if(d.ln!=null){const l=A().lines.slice();l[+d.ln]=e.target.value.trim()||S.line(1);S.setSetting('auto.lines',l);Shell.toast('Message saved')}else if(d.dy!=null){const l=A().seriesDays.slice();l[+d.dy]=Math.min(60,Math.max(1,Math.round(+e.target.value)||3));S.setSetting('auto.seriesDays',l);Shell.toast('Saved')}});
 function site(){
  if(document.activeElement&&$('#site').contains(document.activeElement))return;const k=A().siteKey,u=location.origin+'/api/lead?k='+k;
  const code=`<form action="${u}" method="post">\n  <input name="name" placeholder="Your name" required>\n  <input name="phone" type="tel" placeholder="Phone / WhatsApp" required>\n  <textarea name="message" placeholder="What do you need?"></textarea>\n  <input name="company_url" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">\n  <button>Send enquiry</button>\n</form>`;
@@ -60,7 +65,7 @@ document.addEventListener('click',async e=>{
   else if(d.mode){S.setSetting('auto.mode',d.mode);$(`[data-mode="${d.mode}"]`).focus()}
   else if(d.copy){const i=$('#'+d.copy);try{await navigator.clipboard.writeText(i.value);Shell.toast('Copied')}catch(x){i.select()}}
   else if(b.id==='nk'){if(A().siteKey&&!confirm('The old form stops working until you paste the new code. Continue?'))return;b.blur();S.setSetting('auto.siteKey','site_'+[...crypto.getRandomValues(new Uint8Array(15))].map(x=>x.toString(36).padStart(2,'0')).join(''))}
-  else if(b.id==='jOff'){const r=S.jarvisOff();Shell.toast(r.n?r.n+' moved to your call list. Jarvis is off.':'Jarvis is off')}
+  else if(b.id==='jOff'){const r=S.jarvisOff();Shell.toast(r.n?r.n+' moved to your message list. Jarvis is off.':'Jarvis is off')}
   else if(d.ph==='on'){b.disabled=true;if(await Notification.requestPermission()!=='granted'){Shell.toast('Alerts are blocked in this browser’s settings');b.disabled=false;return}const r=await reg();sub=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(P.key)});P.count=(await api('/api/push',{a:'on',sub:sub.toJSON()})).count;phone();await api('/api/push',{a:'test'})}
   else if(d.ph==='off'){const ep=sub.endpoint;await sub.unsubscribe();sub=null;P.count=(await api('/api/push',{a:'off',endpoint:ep})).count;phone()}
   else if(d.ph==='test'){const r=await api('/api/push',{a:'test'});Shell.toast(r.sent?'Sent. It should arrive in a few seconds.':'It didn’t go through. Turn alerts off and on again.')}

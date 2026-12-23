@@ -7,9 +7,10 @@ A day-to-day CRM for Infinity Web & Apps. It's built on the Pulse Bento design a
 - **Today** (`index.html`)
   - Calls made today, by result
   - One client at a time to call: follow-ups due, then new, then not contacted
-  - Follow-ups, status cards and a drag-and-drop board
+  - Follow-ups in two lists: to call, and to message (one tap moves a client between them)
+  - Status cards and a drag-and-drop board
 - **Clients** (`clients.html`)
-  - Status filters (Follow up also filters by date), search, one-tap status changes
+  - Status filters (Follow up also filters by call or message, and by date), search, one-tap status changes
   - Import leads from Excel, CSV, JSON or a pasted list; CSV export
 - **Analytics** (`analytics.html`): company valuation against its target, and calls and status changes counted from `settings.statsFrom`
 - **Jarvis** (`jarvis.html`)
@@ -73,3 +74,7 @@ See [docs/JARVIS_API.md](docs/JARVIS_API.md).
 ## Statuses
 
 New, Not contacted, Contacted, Accepted, Rejected, Follow up. Only Follow up clients have follow-ups. Accepted and Rejected close any that are open. Data saved with the older stages is converted when it loads (`migrate` in `assets/store.js`).
+
+## Follow-up messages
+
+A follow-up is a call or a WhatsApp message (`kindOf` in `assets/store.js`). A message starts a series: up to 3 messages, then a call. Wording and days are on the Automations page. A reply stops the series and puts the client on today's call list; STOP ends all messages. With official WhatsApp connected, a message that is due goes out right after the change is saved (`api/op.js`), or at the next 15-minute run. With one-tap sending Pulse cannot see replies, so use "They replied" on the Messages page.
