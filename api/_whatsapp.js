@@ -13,13 +13,17 @@ module.exports = handler({ auth: 'user' }, async (req, res) => {
   const b = body(req) || {}, t = k => String(b[k] || '').trim(), live = w && w.token;
   try {
     if (b.a === 'save') {
-      const phoneId = t('phoneId'), wabaId = t('wabaId'), token = t('token'), secret = t('appSecret');
+      const phoneId = t('phoneId'), wabaId = t('wabaId'), token = t('token'), secret = t('appSecret'), pin = t('pin') || (w && w.pin && w.phoneId === phoneId ? open(w.pin) : String(crypto.randomInt(100000, 1000000)));
       if (!/^\d{6,25}$/.test(phoneId) || !/^\d{6,25}$/.test(wabaId)) return send(res, 400, { error: 'The two IDs should be numbers only' });
       if (!/^\S{40,1000}$/.test(token)) return send(res, 400, { error: 'That access token doesn’t look right' });
       if (!/^[a-f0-9]{32}$/i.test(secret)) return send(res, 400, { error: 'The app secret should be 32 letters and numbers' });
-      const p = await W.graph(token, phoneId + '?fields=display_phone_number,verified_name');
+      if (!/^\d{6}$/.test(pin)) return send(res, 400, { error: 'The PIN should be 6 numbers' });
+      const p = await W.graph(token, phoneId + '?fields=display_phone_number,verified_name,platform_type');
+      /* a new number must be registered once before it can send; the PIN is kept encrypted */
+      const fresh = p.platform_type !== 'CLOUD_API';
+      if (fresh) await W.graph(token, phoneId + '/register', { messaging_product: 'whatsapp', pin });
       await W.graph(token, wabaId + '/subscribed_apps', {});
-      w = { phoneId, wabaId, token: seal(token), appSecret: seal(secret), verify: (w && w.verify) || crypto.randomBytes(18).toString('base64url'), number: p.display_phone_number || '', name: p.verified_name || '', tpl: {}, error: null, at: Date.now() };
+      w = { phoneId, wabaId, token: seal(token), appSecret: seal(secret), pin: fresh || t('pin') ? seal(pin) : (w && w.phoneId === phoneId && w.pin) || null, verify: (w && w.verify) || crypto.randomBytes(18).toString('base64url'), number: p.display_phone_number || '', name: p.verified_name || '', tpl: {}, error: null, at: Date.now() };
       await putRow(4, w); await W.templates(w, true);
     } else if (b.a === 'check' && live) { await W.templates(w, true); await patchRow(4, { error: null }); }
     else if (b.a === 'send' && live) {

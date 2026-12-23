@@ -25,7 +25,7 @@ async function templates(w, create) {
   await patchRow(4, { tpl, tplError: error }); return tpl;
 }
 const approved = w => w && w.token && w.tpl ? Object.keys(Store.TEMPLATES).filter(k => w.tpl[Store.TEMPLATES[k].tpl] === 'APPROVED') : [];
-const WHY = { 131026: 'This number is not on WhatsApp', 131047: 'More than 24 hours since their last message', 131049: 'WhatsApp held this one back to protect the client from too many messages', 131050: 'This client blocked promotional messages', 132001: 'Meta has not approved this wording yet', 131042: 'Add a payment method in Meta', 131056: 'Too many messages to this number' };
+const WHY = { 131026: 'This number is not on WhatsApp', 131047: 'More than 24 hours since their last message', 131049: 'WhatsApp held this one back to protect the client from too many messages', 131050: 'This client blocked promotional messages', 132001: 'Meta has not approved this wording yet', 131042: 'Add a payment method in Meta', 131056: 'Too many messages to this number', 133005: 'This number already has a WhatsApp PIN. Type it in the PIN box and connect again', 133006: 'Verify this number with the SMS code in Meta first', 133016: 'Too many tries. Wait 3 days, then connect again' };
 
 /* Sends what is due. Each message is claimed in the database first, so it can never go out twice. id: just that one. */
 async function flush(id) {
