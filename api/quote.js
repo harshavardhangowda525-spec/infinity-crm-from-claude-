@@ -4,7 +4,11 @@ const { load, send, handler, same } = require('./_lib');
 const S = require('../assets/store.js');
 const FONT = f => path.join(__dirname, '_fonts', f);
 module.exports = handler({ method: 'GET' }, async (req, res) => {
-  const t = new URL(req.url, 'http://x').searchParams.get('t') || '', d = t.length >= 22 && (await load()).state, q = d && (d.quotes || []).find(q => same(q.token, t));
+  const t = new URL(req.url, 'http://x').searchParams.get('t') || '';
+  let d, q;
+  if (t === 'example') {   // the sample link in the wording sent to Meta for approval
+    d = { clients: [{ id: 'x', name: 'Example Cafe' }] }; q = { no: 0, clientId: 'x', service: 'Website', items: S.PLANS.Website[1], price: 25000, advance: 50, days: 15, at: Date.now() };
+  } else { d = t.length >= 22 && (await load()).state; q = d && (d.quotes || []).find(q => same(q.token, t)); }
   if (!q) return send(res, 404, { error: 'This quote is no longer available' });
   const PDF = (await import('pdfkit')).default;   // ES module inside: Vercel can't require() it
   const c = d.clients.find(c => c.id === q.clientId) || { name: '' }, inr = S.inrFull, day = x => new Date(x).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
