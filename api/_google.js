@@ -1,7 +1,7 @@
 /* Google Calendar: puts open follow-ups and meetings on the owner's calendar. One way, Pulse → Google.
    Row 3 of crm_doc holds { clientId, secret, refresh (both encrypted), events: { followupId: [hash, due] }, lock, dirty, lastSync, error }. */
 const crypto = require('crypto');
-const { load, sql } = require('./_lib');
+const { load, sql, Store } = require('./_lib');
 const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 const API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 const TOKEN = 'https://oauth2.googleapis.com/token';
@@ -41,13 +41,13 @@ function wanted(state, now) {
   const today = new Date(now).setHours(0, 0, 0, 0), clients = new Map(state.clients.map(c => [c.id, c])), out = new Map();
   state.followups.forEach(f => {
     const c = clients.get(f.clientId);
-    if (f.done || !c || c.status === 'accepted' || c.status === 'rejected' || !(f.due >= today)) return;
+    if (f.done || !c || Store.off(f, c) || !(f.due >= today)) return;
     const meet = f.channel === 'Meeting', jarvis = f.owner === 'jarvis';
     const ev = {
       summary: meet ? `Meeting: ${c.name}` : jarvis ? `Jarvis: ${f.channel} ${c.name}` : `${f.channel === 'Call' ? 'Call' : f.channel + ':'} ${c.name}`,
       description: [f.note, c.contact && 'Contact: ' + c.contact, c.phone && 'Phone: ' + c.phone, c.service && 'Service: ' + c.service, `${SITE}/clients?id=${encodeURIComponent(c.id)}`].filter(Boolean).join('\n'),
       start: { dateTime: new Date(f.due).toISOString(), timeZone: 'Asia/Kolkata' },
-      end: { dateTime: new Date(f.due + (meet ? 60 : 15) * 6e4).toISOString(), timeZone: 'Asia/Kolkata' },
+      end: { dateTime: new Date(f.due + (meet ? f.mins || 60 : 15) * 6e4).toISOString(), timeZone: 'Asia/Kolkata' },
       transparency: meet ? 'opaque' : 'transparent', status: 'confirmed',
       reminders: { useDefault: false, overrides: jarvis ? [] : (meet ? [60, 10] : [10]).map(minutes => ({ method: 'popup', minutes })) }
     };
@@ -138,4 +138,24 @@ function later(doc) {
   try { require('@vercel/functions').waitUntil(p); } catch (e) { /* not on Vercel */ }
   return p;
 }
-module.exports = { SCOPE, seal, open, row, put, patch, tokenCall, changes, sync, later };
+/* times taken in the owner's calendar, as [from, to]. null: no calendar connected. Throws when Google can't be asked.
+   Pulse's own events are left out: Pulse already knows about those. */
+let seen = null;
+async function busy(from, to, fresh) {
+  if (!fresh && seen && Date.now() - seen.t < 60e3 && Date.now() >= seen.t) return seen.b;
+  const g = await row(); if (!g || !g.refresh) return null;
+  const access = (await tokenCall({ client_id: g.clientId, client_secret: open(g.secret), refresh_token: open(g.refresh), grant_type: 'refresh_token' })).access_token, b = [];
+  let page = '';
+  for (let i = 0; i < 6; i++) {
+    const r = await fetch(API + '?' + new URLSearchParams(Object.assign({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', maxResults: '250', fields: 'nextPageToken,items(id,status,transparency,start,end,attendees(self,responseStatus))' }, page && { pageToken: page })), { headers: { Authorization: 'Bearer ' + access }, signal: AbortSignal.timeout(10e3) });
+    if (!r.ok) throw new Error('Google ' + r.status);
+    const j = await r.json();
+    (j.items || []).forEach(e => {
+      if (e.status === 'cancelled' || e.transparency === 'transparent' || /^pulse[0-9a-f]{40}$/.test(e.id || '') || (e.attendees || []).some(a => a.self && a.responseStatus === 'declined')) return;
+      const t = x => x && (x.dateTime ? Date.parse(x.dateTime) : x.date ? Date.parse(x.date + 'T00:00:00+05:30') : 0), a = t(e.start), z = t(e.end); if (a && z > a) b.push([a, z]);
+    });
+    page = j.nextPageToken; if (!page) break;
+  }
+  seen = { t: Date.now(), b }; return b;
+}
+module.exports = { busy, SCOPE, seal, open, row, put, patch, tokenCall, changes, sync, later };

@@ -3,7 +3,7 @@
   'use strict';
   const S = window.Store, esc = S.esc;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const PAGES = [['dashboard', 'Today', '/'], ['clients', 'Clients', '/clients'], ['messages', 'Messages', '/messages'], ['projects', 'Projects', '/projects'], ['calendar', 'Calendar', '/calendar'], ['analytics', 'Analytics', '/analytics'], ['automations', 'Automations', '/automations']];
+  const PAGES = [['dashboard', 'Today', '/'], ['call', 'Fast calls', '/call'], ['clients', 'Clients', '/clients'], ['messages', 'Messages', '/messages'], ['leads', 'Find leads', '/leads'], ['projects', 'Projects', '/projects'], ['calendar', 'Calendar', '/calendar'], ['booking', 'Booking link', '/booking'], ['analytics', 'Analytics', '/analytics'], ['automations', 'Automations', '/automations']];
   const stPill = k => { const s = S.STATUSES.find(x => x.k === k) || S.STATUSES[0]; return `<span class="st ${s.ki}" style="--d:${s.dot}">${s.n}</span>`; };
   const who = o => `<span class="who ${o}">${o === 'jarvis' ? 'JARVIS' : 'YOU'}</span>`;
   const dot = k => (S.STATUSES.find(x => x.k === k) || {}).dot;
@@ -120,10 +120,23 @@
   }
 
   /* ---------- header ---------- */
-  const waiting = () => { const n = Date.now(); return S.state.msgs.filter(m => m.state === 'ready' && m.at <= n).length + S.state.replies.filter(r => !r.done).length; };
+  const waiting = () => { const n = Date.now(); return S.state.msgs.filter(m => m.state === 'ready' && m.at <= n).length + S.threads().filter(t => t.clientId && t.open.length).length; };
   /* opens your WhatsApp with the message written; the message counts as sent, with an undo */
   const waLink = (c, text) => `https://wa.me/${S.dial(c.phone)}?text=${encodeURIComponent(text)}`;
   function sentByMe(id) { setTimeout(() => { const t = token(); S.msgSent(id, { token: t, day: midnight() }); toast('Marked as sent', () => S.msgBack(id, t)); }, 300); }
+  /* a hard-to-guess code for a client's own booking link */
+  const code = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(15)))).replace(/\+/g, '-').replace(/\//g, '_');
+  /* official WhatsApp status, asked once per page */
+  let waP; const waState = () => waP || (waP = S.mode === 'remote' ? fetch('/api/whatsapp', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).catch(() => ({ ok: [] })) : Promise.resolve({ ok: [] }));
+  /* sends a message you just asked for. Automatic sending: Pulse does it. One tap: your WhatsApp opens. Returns what to tell you. */
+  function deliver(r, w) {
+    if (!r || !r.ok) return (r && r.reason) || 'The message could not be made';
+    const m = S.state.msgs.find(m => m.id === (r.id || r.msg)); if (!m) return '';
+    const c = S.client(m.clientId), n = S.TEMPLATES[m.kind].n, h = new Date().getHours();
+    if (S.state.settings.auto.mode !== 'auto') { window.open(waLink(c, S.msgText(m)), '_blank', 'noopener'); sentByMe(m.id); return n + ' opened in WhatsApp'; }
+    if (!((w || {}).ok || []).includes(m.kind)) return `${n} is ready in Messages. Pulse sends it once Meta approves the wording.`;
+    return h >= S.OPEN_H && h < S.SHUT_H ? `${n} is on its way on WhatsApp` : `${n} goes out at 9 am`;
+  }
   function header() {
     const j = S.state.settings.jarvis;
     return `<a class="brand" href="/"><i>◆</i>Pulse</a>
@@ -338,5 +351,5 @@
     if (q.get('id')) (S.ready || Promise.resolve()).then(() => openClient(q.get('id')));
     if (q.get('add') != null) openAdd();
   }
-  window.Shell = { swapKind, waLink, sentByMe, isoDay, openCalls, setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
+  window.Shell = { code, waState, deliver, longDay, dayIn, swapKind, waLink, sentByMe, isoDay, openCalls, setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
 })();

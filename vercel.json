@@ -4,6 +4,7 @@
   "functions": {
     "api/tick.js": {
       "maxDuration": 60,
+      "includeFiles": "api/_places.json.gz",
       "experimentalTriggers": [
         {
           "type": "schedule/v1beta"
@@ -15,7 +16,8 @@
       "includeFiles": "api/_fonts/*.ttf"
     },
     "api/{google,lead,op,state,wa-hook,?name?,jarvis/?name?}.js": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "api/_places.json.gz"
     }
   },
   "redirects": [
@@ -39,8 +41,42 @@
   },
   "headers": [
     {
+      "source": "/(book|deal)",
+      "headers": [
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        }
+      ]
+    },
+    {
       "source": "/sw.js",
       "headers": [
+    {
+      "source": "/(book|deal)",
+      "headers": [
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        }
+      ]
+    },
         {
           "key": "Cache-Control",
           "value": "no-cache"

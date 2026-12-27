@@ -1,15 +1,13 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pulse — Messages</title>
-<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css">
-</head><body>
+<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css"><link rel="stylesheet" href="/assets/five.css">
+</head><body class="v5">
 <div class="wrap">
 <header id="shell"></header>
-<div class="ph"><div class="head"><h1>Messages</h1><p id="sub"></p></div></div>
-<div class="grid g12 top2">
-  <section class="card s7"><div class="ch"><div><h3>To send</h3><p>Pulse suggests no messages between 9 pm and 9 am</p></div></div><p class="autoh" id="autoH" hidden></p><div id="outb"></div></section>
-  <section class="card s5"><div class="ch"><div><h3>Replies</h3><p>Anyone who replies STOP gets no more messages</p></div></div><div id="reps"></div></section>
-</div>
+<div class="ph"><div class="head"><h1>Replies</h1><p>Your clients first. Pulse reads each reply and suggests the next step.</p></div></div>
+<div class="inb"><section class="card"><div class="tabs" id="rt" role="group" aria-label="Whose replies"></div><div class="lst" id="reps"></div></section><section class="card" id="rd"></section></div>
+<section class="card" id="tosend" style="margin-bottom:var(--gap)"><div class="ch"><div><h3>To send</h3><p id="sub"></p></div></div><p class="autoh" id="autoH" hidden></p><div id="outb"></div></section>
 <section class="card"><div class="ch"><div><h3>Sent and skipped</h3><p>The last 14 days</p></div></div><div id="hist"></div></section>
 </div>
 <script src="/assets/store.js"></script>
@@ -17,21 +15,44 @@
 <script>
 (function(){
 const S=Store,$=s=>document.querySelector(s),esc=S.esc;
-let W=null,open=null;   // W: official WhatsApp status
+let W=null,tab=0,cur=null,draft={};   // W: official WhatsApp status; draft: replies being written, one per person
 const api=b=>fetch('/api/whatsapp',b?{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{credentials:'same-origin',cache:'no-store'}).then(r=>r.json().then(j=>{if(!r.ok)throw new Error(j.error||'Something went wrong');return j}));
 const auto=k=>S.state.settings.auto.mode==='auto'&&!!W&&W.ok.includes(k);
 const at=t=>Shell.dayName(t)+' at '+S.ampm(t);
+/* ---------- replies ---------- */
+const all=()=>S.threads(),mine=T=>T.filter(t=>t.clientId),rest=T=>T.filter(t=>!t.clientId);
+const STEP={stop:()=>['Stop all messages to them','They asked you to stop','Stop messages'],close:()=>['Close this lead','They said they don’t need it','Mark Rejected'],quote:()=>['Send a quote','They asked about the price','Make the quote'],book:()=>['Send your booking link','They want to meet','Send the link'],today:()=>['Put them on today’s call list','They replied to you','Plan the call'],
+ date:g=>{const t=g.due||Shell.dueOn(g.day);return [`Plan a call for ${Shell.longDay(t)}${g.due?', '+S.ampm(t):''}`,'They named this day in their message','Save the date']}};
+function inbox(on){
+ const T=all(),L=tab?rest(T):mine(T),n=x=>x.filter(t=>t.open.length).length;
+ $('#rt').innerHTML=[`Clients (${n(mine(T))})`,`Others (${n(rest(T))})`].map((x,i)=>`<button data-rt="${i}" aria-pressed="${tab===i}">${x}</button>`).join('');
+ if(!L.some(t=>t.key===cur))cur=L.length?L[0].key:null;
+ const top=$('#reps').scrollTop;
+ $('#reps').innerHTML=L.slice(0,80).map(t=>`<button class="li" data-k="${esc(t.key)}" aria-current="${t.key===cur}"><div><b>${esc(t.clientId?S.client(t.clientId).name:t.name||'+'+t.from)}</b><small>${esc(t.in[t.in.length-1].text)}</small></div>${t.open.length?'<i class="dotn" role="img" aria-label="Not handled"></i>':'<span class="tag g">Done</span>'}</button>`).join('')||`<p class="empty">${tab?'Nothing here':on?'No replies yet':'With one-tap sending, replies come to your own WhatsApp. Pulse can’t see them.'}</p>`;$('#reps').scrollTop=top;
+ const t=L.find(t=>t.key===cur),box=$('#rd'),el=$('#rtx'),had=el&&document.activeElement===el?[el.selectionStart,el.selectionEnd]:null;
+ if(!t){box.innerHTML='<p class="empty">Replies from WhatsApp show up here</p>';return}
+ const c=S.client(t.clientId),g=S.suggest(t),live=on&&Date.now()-t.last<S.DAY,sig=t.key+t.msgs.length+t.open.length,stay=box.dataset.sig===sig&&$('.thr')?$('.thr').scrollTop:null,x=g&&STEP[g.a](g);box.dataset.sig=sig;
+ box.innerHTML=`<div class="row"><h2 style="font-size:22px;overflow-wrap:anywhere">${c?`<button data-c="${c.id}" style="font-weight:inherit;text-align:left">${esc(c.name)}</button>`:esc(t.name||'+'+t.from)}</h2>${c?Shell.stPill(c.status):`<span class="hint">+${esc(t.from)}</span>`}${c&&c.noMsg?'<span class="tag r">Asked for no messages</span>':''}</div><div class="thr" tabindex="0" role="log" aria-label="Chat">${t.msgs.slice(-60).map(m=>`<div class="${m.out?'bo':'bi'}">${esc(m.text)}<small>${S.when(m.at)}</small></div>`).join('')}</div>
+ ${x?`<div class="sug"><div><b>${x[0]}</b><p>${x[1]}</p></div><button class="btn pri" data-sug>${x[2]}</button></div>`:''}${!c?`<div class="row" style="margin-bottom:12px"><button class="btn pri" data-add>Add as client</button><button class="btn" data-hide>Always hide</button></div>`:''}
+ ${live&&!(c&&c.noMsg)?`<div class="qrs">${[['I’ll call you then','Thank you. I’ll call you then.'],['Here is our work',`Here is our work and what we do: ${S.SITE}/work`],['When is a good time?','When is a good time to call you?']].map(q=>`<button data-q="${esc(q[1])}">${q[0]}</button>`).join('')}</div><form class="say" id="rf" style="margin:0"><input class="in" id="rtx" aria-label="Your reply" placeholder="Type a reply" maxlength="1000" autocomplete="off"><button class="btn pri">Send</button></form><p class="hint" style="margin-top:10px">You can type freely for 24 hours after their last message.</p>`:on&&c&&!c.noMsg?`<p class="hint">More than 24 hours since their last message, so WhatsApp allows only approved messages.</p><div class="row" style="margin-top:8px"><button class="btn" data-ap="follow">Check in with them</button><button class="btn" data-ap="book">Send booking link</button><button class="btn" data-ap="details">Send work and prices</button></div>`:''}
+ <div class="row" style="margin-top:12px">${S.dial('+'+t.from)?`<a class="btn" href="tel:+${esc(t.from)}">Call</a>`:''}<a class="btn" href="https://wa.me/${esc(t.from)}" target="_blank" rel="noopener">Open in WhatsApp</a>${t.open.length?'<button class="btn" data-done>Mark as done</button>':'<button class="btn" data-undone>Mark as not done</button>'}</div>`;
+ const h=$('.thr');h.scrollTop=stay==null?h.scrollHeight:stay;const i=$('#rtx');if(i){i.value=draft[t.key]||'';if(had){i.focus();i.setSelectionRange(...had)}}}
+/* the next one that still needs you */
+const onward=()=>{const L=(tab?rest:mine)(all()).filter(t=>t.open.length);if(L.length&&!L.some(t=>t.key===cur))cur=L[0].key;render()};
+async function sug(){const t=all().find(t=>t.key===cur),g=t&&S.suggest(t);if(!g)return;const c=S.client(t.clientId),token=Shell.token(),o={token,fid:'f_'+token,bt:Shell.code(),note:t.open.map(r=>r.text).slice(-1)[0]};
+ if(g.a==='quote'){S.replyStep(c.id,'done');await S.saved();location.href='/quote?client='+c.id;return}
+ if(g.a==='date')o.due=g.due||Shell.dueOn(g.day);if(o.due&&o.due<Date.now())o.due=Date.now();
+ const r=S.replyStep(c.id,g.a,o),back=()=>{S.undoLast(token);cur=c.id;render()};if(!r.ok){Shell.toast(r.reason||'That can’t be done right now');return}
+ Shell.toast(`${c.name}: `+{stop:'no more messages',close:'closed',book:g.a==='book'?Shell.deliver(r,W):'',today:'on your call list for today',date:'call on '+Shell.longDay(o.due||Date.now())+(g.due?' at '+S.ampm(o.due):'')}[g.a],back);onward()}
 function render(){
- if(document.activeElement&&document.activeElement.id==='rtx'&&document.activeElement.value)return;   // don't wipe a reply being written
  const M=S.state.msgs,now=Date.now(),on=S.state.settings.auto.mode==='auto'&&W&&W.connected;
  const L=M.filter(m=>['ready','sending','failed'].includes(m.state)&&(m.state!=='failed'||now-m.doneAt<7*S.DAY)).sort((a,b)=>a.at-b.at),soon=L.filter(m=>m.at<Shell.midnight(1)),later=L.filter(m=>m.at>=Shell.midnight(1));
- $('#sub').textContent=on?'Pulse sends these at the time shown. You can stop any of them.':'Tap Send. WhatsApp opens with the message written, and you press send there.';
+ $('#sub').textContent=on?'Pulse sends these at the time shown, between 9 am and 9 pm. You can stop any of them.':'Tap Send. WhatsApp opens with the message written, and you press send there.';
  $('#autoH').hidden=!!on||!W;$('#autoH').innerHTML='Want Pulse to send these by itself? <a href="/automations#wa">Connect official WhatsApp</a>';
  const card=m=>{const c=S.client(m.clientId),T=S.TEMPLATES[m.kind],a=auto(m.kind),x=S.msgText(m),due=m.at<=now;
   return `<div class="mb"><header><button data-c="${c.id}">${esc(c.name)}</button><span class="tag ${m.state==='failed'?'r':''}">${m.state==='failed'?'Not sent':T.n}</span><span class="sp"></span><span class="mut">${m.state==='sending'?'Sending…':m.state==='failed'?'':a&&!T.ask?(due?'Goes out soon':'Sends '+at(m.at)):due?'Ready now':'Best sent '+at(m.at)}</span></header><div class="msg">${esc(x)}</div>${m.err?`<p class="hint">${esc(m.err)}</p>`:''}${m.state==='sending'?'':`<div class="row">${a?`<button class="btn ${T.ask?'pri':''}" data-now="${m.id}">Send now</button>`:`<a class="btn ${due?'pri':''}" href="${esc(Shell.waLink(c,x))}" target="_blank" rel="noopener" data-sent="${m.id}">Send on WhatsApp</a>`}<button class="btn" data-stop="${m.id}">${m.kind==='follow'?'Call instead':a&&!T.ask?'Don’t send':'Skip'}</button>${m.kind==='follow'&&(S.state.followups.find(f=>f.id===m.ref)||{}).step>1&&!on?`<button class="btn" data-rep="${c.id}">They replied</button>`:''}</div>`}</div>`};
  $('#outb').innerHTML=soon.map(card).join('')+(later.length?`<h3 class="agd" style="padding-top:14px">Later</h3>${later.slice(0,30).map(card).join('')}`:'')||'<p class="empty">Nothing to send. Meeting reminders, missed calls and quotes show up here.</p>';
- const R=S.state.replies.slice().sort((a,b)=>(a.done||0)-(b.done||0)||b.at-a.at).slice(0,30);
- $('#reps').innerHTML=R.map(r=>`<div class="mb"><header>${r.clientId?`<button data-c="${r.clientId}">${esc(r.name)}</button>`:`<b>${esc(r.name||'')} +${esc(r.from)}</b>`}<span class="sp"></span><span class="mut">${S.when(r.at)}</span></header><div class="rep">${esc(r.text)}</div>${r.done?'':open===r.id?`<form class="row" data-rf="${r.id}"><input class="in" id="rtx" aria-label="Your reply" maxlength="1000" style="flex:1;min-width:180px"><button class="btn pri">Send</button></form>`:`<div class="row"><button class="btn pri" data-re="${r.id}">Reply</button>${r.clientId?`<button class="btn" data-call="${r.id}">I’ll call</button><a class="btn" href="/quote?client=${r.clientId}">Send a quote</a>`:`<button class="btn" data-add="${r.id}">Add as client</button>`}<button class="btn" data-ok="${r.id}">Done</button></div>`}</div>`).join('')||`<p>${on?'No replies yet.':'With one-tap sending, replies come to your own WhatsApp. Pulse can’t see them, so save the result on the client yourself.'}</p>`;
+ inbox(!!(W&&W.connected));
  const H=M.filter(m=>['sent','stopped'].includes(m.state)&&now-m.doneAt<14*S.DAY).sort((a,b)=>b.doneAt-a.doneAt).slice(0,40);
  $('#hist').innerHTML=H.map(m=>`<div class="it"><div><b>${esc(S.client(m.clientId).name)}</b><small>${S.TEMPLATES[m.kind].n} · ${S.when(m.doneAt)}${m.by==='auto'?' · by Pulse':''}</small></div><span class="tag ${m.state==='sent'?'g':'y'}">${m.state==='sent'?'Sent':'Skipped'}</span>${m.by==='auto'?'':`<button class="btn" data-back="${m.id}">Put back</button>`}</div>`).join('')||'<p class="empty">Nothing yet</p>';
 }
@@ -43,12 +64,18 @@ document.addEventListener('click',async e=>{
  else if(v=g('rep')){S.theyReplied(v);Shell.toast('No more messages. They are on your call list for today.')}
  else if(v=g('back'))S.msgBack(v);
  else if(v=g('now')){const b=e.target.closest('button');b.disabled=true;b.textContent='Sending…';try{await api({a:'send',id:v});Shell.toast('Sent')}catch(x){Shell.toast(x.message)}S.refresh()}
- else if(v=g('re')){open=v;render();$('#rtx').focus()}
- else if(v=g('ok'))S.replyRead(v);
- else if(v=g('call')){const r=S.state.replies.find(r=>r.id===v),c=S.client(r.clientId);if(S.closed(c.status))Shell.toast(`${c.name} is ${S.name(c.status)}. Change the status first.`);else{S.theyReplied(c.id,r.text);S.replyRead(v);Shell.toast('On your call list for today')}}
- else if(v=g('add')){const r=S.state.replies.find(r=>r.id===v);Shell.openAdd({name:r.name,phone:'+'+r.from});S.replyRead(v)}
+ else if(v=g('rt')){tab=+v;cur=null;render()}
+ else if(v=g('k')){cur=v;render();if(innerWidth<1000)$('#rd').scrollIntoView({behavior:'smooth',block:'start'})}
+ else if(g('sug')!=null)sug();
+ else if(v=g('q')){const i=$('#rtx');i.value=draft[cur]=v;i.focus()}
+ else if(g('done')!=null){const k=cur;S.replyStep(k,'done');Shell.toast('Done',()=>{S.replyStep(k,'reopen');cur=k;render()});onward()}
+ else if(g('undone')!=null)S.replyStep(cur,'reopen');
+ else if(g('add')!=null){const t=all().find(t=>t.key===cur);Shell.openAdd({name:t.name,phone:'+'+t.from})}
+ else if(g('hide')!=null){const t=all().find(t=>t.key===cur);cur=null;S.hideNumber(t.from,true);Shell.toast(`${t.name||'+'+t.from} won’t show again`,()=>S.hideNumber(t.from,false))}
+ else if(v=g('ap')){const c=S.client(cur);if(v==='follow')Shell.setStatus(c.id,'followup',false,'pulse');else{const r=S.queueMsg(v,c.id,{bt:Shell.code()});Shell.toast(Shell.deliver(r,W))}}
 });
-document.addEventListener('submit',async e=>{const f=e.target.closest('[data-rf]');if(!f)return;e.preventDefault();const i=$('#rtx'),b=f.querySelector('button');if(!i.value.trim())return;b.disabled=true;try{await api({a:'reply',id:f.dataset.rf,text:i.value});i.value='';i.blur();open=null;Shell.toast('Reply sent');S.refresh()}catch(x){Shell.toast(x.message);b.disabled=false}});
+document.addEventListener('input',e=>{if(e.target.id==='rtx')draft[cur]=e.target.value});
+document.addEventListener('submit',async e=>{if(e.target.id!=='rf')return;e.preventDefault();const k=cur,text=$('#rtx').value.trim(),b=e.target.querySelector('button');if(!text)return;b.disabled=true;b.textContent='Sending…';try{await api({a:'reply',key:k,text});draft[k]='';Shell.toast('Reply sent');await S.refresh()}catch(x){Shell.toast(x.message)}render()});
 Shell.init({page:'messages',render,tick:render});
 if(!/[?&]local\b/.test(location.search))api().then(j=>{W=j;render()}).catch(()=>{});
 })();

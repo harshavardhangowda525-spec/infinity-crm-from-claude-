@@ -1,6 +1,6 @@
 /* Runs by itself: every 15 minutes from 9 to 9, and at 2 at night (see "schedules" in vercel.json).
    Private: only Vercel's scheduler can call it. Each step stands alone, so one failure never stops the others. */
-const { mutate, load, getRow, once } = require('./_lib');
+const { mutate, load, getRow, once, Store } = require('./_lib');
 const { later } = require('./_google');
 const { notify } = require('./_push');
 const W = require('./_wa');
@@ -12,7 +12,11 @@ module.exports = async (req, res) => {
   await step('backup', async () => { const A = (await load()).state.settings || {}; if ((A.auto || {}).backup === false || h < 2 || !(await once('backup', day))) return; const c = await B.save(day); await mutate(S => S.srv.did('Backup saved', n(c, 'client') + ', with notes and meetings')); });
   if (h >= 9) {
     await step('day', async () => { doc = await mutate(S => S.srv.tick(), true); if (!doc.same) changed = doc; });
-    await step('templates', async () => { const w = await getRow(4); if (w && w.token && Object.values(w.tpl || {}).some(s => s === 'PENDING')) await W.templates(w); });
+    await step('templates', async () => { const w = await getRow(4); if (w && w.token && w.tpl && !w.error) { const fresh = Object.values(Store.TEMPLATES).some(t => !(t.tpl in w.tpl)); if (fresh || Object.values(w.tpl).includes('PENDING')) await W.templates(w, fresh); } });   // wordings added later go to Meta once
+    await step('refill', async () => { const s = (await load()).state, L = s.settings.leads; if (!L || !L.refill || !L.saved.length || s.dry === day || s.clients.filter(c => c.status === 'new').length >= 50) return;
+      const P = require('./_places'), r = await mutate(S => P.refill(S, 100, day), true);
+      if (r.result) await notify({ title: `${r.result} new leads added`, body: 'Pulse refilled your call list.', url: '/call', tag: 'leads' }); });
+    await step('paid', async () => { await require('./_razorpay').check(); });
     await step('send', async () => { const r = await W.flush(); if (r) changed = r; });
     await step('tell', async () => {
       const w = W.approved(await getRow(4)), r = await mutate(S => (S.state.settings.auto.mode === 'auto' && w.length ? [] : S.srv.tell()), true);

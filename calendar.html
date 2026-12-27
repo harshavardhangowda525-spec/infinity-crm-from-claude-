@@ -5,7 +5,7 @@
 </head><body>
 <div class="wrap">
 <header id="shell"></header>
-<div class="ph"><div class="head"><h1>Calendar</h1><p>Meetings and follow-ups for the next 30 days</p></div></div>
+<div class="ph"><div class="head"><h1>Calendar</h1><p>Meetings and follow-ups for the next 30 days</p></div><div class="sp"></div><a class="btn" href="/booking">Send a booking link</a></div>
 <div class="grid g12 top2">
   <section class="card s7" id="agenda"></section>
   <section class="card s5" id="gc" aria-live="polite"><h3>Google Calendar</h3><p class="hint">Checking…</p></section>
@@ -18,7 +18,7 @@
 const S=Store,$=s=>document.querySelector(s),esc=S.esc;
 function render(){
  const from=Shell.midnight(),to=Shell.midnight(31),days={};
- S.followups({done:false}).filter(f=>f.due>=from&&f.due<to&&!S.closed(S.client(f.clientId).status)).forEach(f=>{const d=new Date(f.due).setHours(0,0,0,0);(days[d]=days[d]||[]).push(f)});
+ S.followups({done:false}).filter(f=>f.due>=from&&f.due<to&&!S.off(f,S.client(f.clientId))).forEach(f=>{const d=new Date(f.due).setHours(0,0,0,0);(days[d]=days[d]||[]).push(f)});
  const K=Object.keys(days).map(Number).sort((a,b)=>a-b);
  $('#agenda').innerHTML=K.map(d=>`<h3 class="agd">${Shell.dayName(d)}${d<Shell.midnight(2)?', '+S.date(d):''}</h3><ul class="tl fl2">${days[d].sort((a,b)=>(b.channel==='Meeting')-(a.channel==='Meeting')||a.due-b.due).map(f=>{const c=S.client(f.clientId),m=f.channel==='Meeting';return `<li><span class="tm">${S.time(f.due)}</span><span class="tx"><b data-c="${c.id}">${esc(c.name)}</b><small>${m?'Meeting':f.owner==='jarvis'?'Jarvis: '+esc(f.channel):esc(f.channel)}${f.note?' · '+esc(f.note):''}</small></span>${m?Shell.stPill('meeting'):''}</li>`}).join('')}</ul>`).join('')||'<p class="empty">Nothing planned for the next 30 days</p>';
 }

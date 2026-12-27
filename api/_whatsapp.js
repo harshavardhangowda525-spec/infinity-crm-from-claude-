@@ -1,5 +1,5 @@
 /* Official WhatsApp, for the signed-in owner. GET → status.
-   POST { a: 'kapso', key, phoneId? } | { a: 'save', phoneId, wabaId, token, appSecret } | { a: 'check' } | { a: 'send', id } | { a: 'reply', id, text } | { a: 'disconnect' } */
+   POST { a: 'kapso', key, phoneId? } | { a: 'save', phoneId, wabaId, token, appSecret } | { a: 'check' } | { a: 'send', id } | { a: 'reply', key (client id or number), text } | { a: 'disconnect' } */
 const crypto = require('crypto');
 const { mutate, load, getRow, putRow, patchRow, send, body, handler } = require('./_lib');
 const { seal, open, later } = require('./_google');
@@ -43,10 +43,11 @@ module.exports = handler({ auth: 'user' }, async (req, res) => {
       const d = await W.flush(t('id')); if (!d) return send(res, 409, { error: 'This message can’t go out right now' });
       send(res, d.sent[0].ok ? 200 : 502, d.sent[0].ok ? { ok: true } : { error: d.sent[0].err }); return later(d);
     } else if (b.a === 'reply' && live) {
-      const text = t('text').slice(0, 4000), r = (await load()).state.replies.find(x => x.id === b.id);
+      const text = t('text').slice(0, 4000), T = (await load()).state.replies.filter(x => !x.out), r = b.key ? T.filter(x => (x.clientId || x.from) === b.key).pop() : T.find(x => x.id === b.id);
       if (!text || !r) return send(res, 400, { error: 'Write a reply first' });
+      if (Date.now() - Math.max(...T.filter(x => x.from === r.from).map(x => x.at)) > 24 * 36e5) return send(res, 409, { error: 'More than 24 hours since their last message. WhatsApp allows only approved messages now.' });
       await W.graph(open(w.token), w.phoneId + '/messages', { messaging_product: 'whatsapp', to: r.from, type: 'text', text: { body: text } });
-      await mutate(S => { S.applyOp('replyRead', [r.id]); if (S.client(r.clientId)) S.state.activity.push({ id: 'a_' + Date.now().toString(36) + 'r', clientId: r.clientId, at: Date.now(), by: 'me', type: 'message', text: 'WhatsApp reply: ' + text }); });
+      await mutate(S => S.srv.sentText(r.from, r.clientId, text));
       return send(res, 200, { ok: true });
     } else if (b.a === 'disconnect') { await putRow(4, { verify: w && w.verify }); await mutate(S => S.applyOp('setSetting', ['auto.mode', 'tap'])); }
     else return send(res, 400, { error: live ? 'Unknown action' : 'Connect official WhatsApp first' });

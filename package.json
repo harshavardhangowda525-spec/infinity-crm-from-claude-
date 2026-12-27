@@ -6,6 +6,7 @@
     "@neondatabase/serverless": "^1.0.0",
     "@vercel/functions": "^4.0.7",
     "pdfkit": "^0.21.0",
+    "qrcode": "^1.5.4",
     "web-push": "^4.0.0"
   }
 }

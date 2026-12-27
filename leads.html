@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse — Find leads</title>
+<link rel="stylesheet" href="/assets/pulse.css"><link rel="stylesheet" href="/assets/crm.css"><link rel="stylesheet" href="/assets/five.css">
+</head><body class="v5">
+<div class="wrap">
+<header id="shell"></header>
+<div class="ph"><div class="head"><h1>Find new leads</h1><p>Pick a place and a type. The best ones to call come first.</p></div></div>
+<div class="grid g12 top0"><section class="card s8"><div class="f" style="margin-bottom:16px"><div class="fl"><label for="la">Area in Bengaluru</label><select class="in" id="la"></select></div><div class="fl"><label for="lt">Business type</label><select class="in" id="lt"></select></div></div><p class="hint" id="lh" role="status">Loading…</p><div id="ll"></div><button class="btn" id="lm" style="margin-top:14px;width:100%" hidden>Show more</button><button class="btn pri" id="lb" style="margin-top:14px;width:100%" disabled>Pick at least one</button></section>
+<div class="s4"><section class="card dark" style="margin-bottom:var(--gap)"><p>New leads left to call</p><div class="cnt" id="lc"></div><p id="ld2" style="margin-top:8px"></p></section>
+<section class="card"><div class="it"><div><b id="arl">Refill by itself</b><small>When fewer than 50 are left, Pulse finds 100 more in your saved areas</small></div><button class="sw" role="switch" aria-labelledby="arl" id="ar"></button></div><div class="it"><div><b>Saved areas</b><small>An area is saved when you add leads from it</small><div class="row" id="sv" style="margin-top:8px"></div></div></div><div class="it"><div><b>Best first means</b><small>No website listed, and close to other leads of the same type. All have a mobile number.</small></div></div><div class="it"><div><small>Names and numbers: Overture Maps Foundation, <span id="dt"></span>. A few may be old or closed.</small></div></div></section></div></div>
+</div>
+<script src="/assets/store.js"></script>
+<script src="/assets/shell.js"></script>
+<script>
+(function(){
+const S=Store,$=s=>document.querySelector(s),esc=S.esc,KEY='pulse.leadarea';
+let P=null,L=[],sel=new Set(),show=20,seq=0,info={};
+const get=q=>fetch('/api/places'+q,{credentials:'same-origin',cache:'no-store'}).then(r=>r.json().then(j=>{if(!r.ok)throw new Error(j.error||'Something went wrong');return j}));
+const tn=k=>((P&&P.types.find(t=>t[0]===k))||[0,k])[1];
+function side(){const n=S.clients().filter(c=>c.status==='new').length,g=Math.max(1,+S.state.settings.goal||60),x=S.state.settings.leads;$('#lc').textContent=n;$('#ld2').textContent=n?`About ${Math.max(1,Math.round(n/g))} ${Math.round(n/g)>1?'days':'day'} at ${g} calls a day`:'Add some from the list';$('#ar').setAttribute('aria-checked',!!x.refill);
+ $('#sv').innerHTML=x.saved.map((s,i)=>`<button class="btn" data-rm="${i}" aria-label="Remove ${esc(s[0]+', '+tn(s[1]))}">${esc(s[0])}, ${esc(tn(s[1]))} ✕</button>`).join('')||'<small>None yet</small>'}
+function btn(){$('#lb').textContent=sel.size?`Add ${sel.size} to my call list`:'Pick at least one';$('#lb').disabled=!sel.size}
+function draw(){$('#lh').textContent=L.length?`${info.total} found in ${$('#la').value}, best first.${info.had?` Pulse left out ${info.had} you already have.`:''}`:info.had?`You already have all ${info.had} from here. Try another area or type.`:'None here. Try another area or type.';
+ $('#ll').innerHTML=L.slice(0,show).map((r,i)=>`<div class="ldr"><input type="checkbox" id="l${i}" data-l="${i}" ${sel.has(i)?'checked':''}><span class="rk">${i+1}</span><label for="l${i}"><b>${esc(r.name)}</b><small>${esc(r.phone)} · ${esc(r.area)}</small></label><span class="row" style="justify-content:flex-end">${r.web?'<span class="tag">Has website</span>':'<span class="tag r">No website listed</span>'}<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.name+' '+r.area+' Bengaluru')}" target="_blank" rel="noopener">See reviews</a></span></div>`).join('');$('#lm').hidden=L.length<=show;btn()}
+async function load(){const n=++seq,a=$('#la').value,t=$('#lt').value;try{localStorage.setItem(KEY,a+'|'+t)}catch(e){}$('#lh').textContent='Looking…';sel=new Set();btn();try{const j=await get(`?area=${encodeURIComponent(a)}&type=${t}`);if(n!==seq)return;info=j;L=j.list;show=20;L.forEach((r,i)=>{if(!r.web&&i<20)sel.add(i)});draw()}catch(e){if(n===seq)$('#lh').textContent=e.message}}
+document.addEventListener('change',e=>{if(e.target.dataset.l){const i=+e.target.dataset.l;e.target.checked?sel.add(i):sel.delete(i);btn()}else if(['la','lt'].includes(e.target.id))load()});
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||e.target.closest('#shell,#drawer,#askM'))return;
+ if(b.id==='lm'){show+=20;draw()}
+ else if(b.id==='ar'){S.setSetting('leads.refill',!S.state.settings.leads.refill)}
+ else if(b.dataset.rm){S.leadArea(S.state.settings.leads.saved[+b.dataset.rm],false)}
+ else if(b.id==='lb'){const rows=[...sel].sort((a,b)=>a-b).map(i=>Object.assign({id:'c_'+Shell.token()+i},L[i])),save=[$('#la').value,$('#lt').value];sel=new Set();btn();const r=S.addLeads(rows,save);Shell.toast(`${r.n} added to your call list`,async()=>{S.dropLeads(rows.map(r=>r.id));await S.saved();load()});await S.saved();load()}});
+Shell.init({page:'leads',render:side});
+get('').then(j=>{P=j;$('#dt').textContent=new Date(j.date).toLocaleDateString('en-IN',{month:'long',year:'numeric'});$('#la').innerHTML=j.areas.map(a=>`<option>${esc(a)}</option>`).join('');$('#lt').innerHTML=j.types.map(t=>`<option value="${t[0]}">${esc(t[1])}</option>`).join('');let k='Koramangala|dental';try{k=localStorage.getItem(KEY)||k}catch(e){}const[a,t]=k.split('|');if(j.areas.includes(a))$('#la').value=a;if(j.types.some(x=>x[0]===t))$('#lt').value=t;side();load()}).catch(e=>{$('#lh').textContent=e.message});
+})();
+</script>
+</body></html>
