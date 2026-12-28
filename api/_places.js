@@ -1,8 +1,8 @@
 /* Businesses in Bengaluru to call. The list comes from Overture Maps (open data, CDLA Permissive 2.0 and similar licences),
    made ready in _places.json.gz: { date, types: [[key, name]], areas: [name], rows: [[name, mobile, type, area, has website, lat, lng, confidence]] } */
-const fs = require('fs'), path = require('path'), zlib = require('zlib');
+const zlib = require('zlib'), files = require('./_files');
 let P = null;
-const data = () => P || (P = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, '_places.json.gz')))));
+const data = () => P || (P = JSON.parse(zlib.gunzipSync(files.read('_places.json.gz'))));
 /* best first: no website, then close to other leads of the same kind, then how sure the source is that it exists */
 function find(S, area, type, n) {
   const D = data(), a = D.areas.indexOf(area), t = D.types.findIndex(x => x[0] === type); if (a < 0 || t < 0) return { total: 0, list: [] };

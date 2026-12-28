@@ -4,7 +4,7 @@ Jarvis is a separate assistant. It sends the WhatsApp messages and emails you as
 
 ## Live API
 
-Base URL: `https://pulse-crm-alpha.vercel.app`
+Base URL: `https://pulse.infinitywebandapps.workers.dev`
 
 Every call sends the key as `Authorization: Bearer <key>`. Create the key on the Jarvis page in Pulse. It is shown once and stored only as a hash. Creating a new one replaces the old one. The `JARVIS_API_KEY` environment variable is used only until the first key is created.
 
@@ -15,7 +15,7 @@ Every call sends the key as `Authorization: Bearer <key>`. Create the key on the
 | POST | `/api/jarvis/leads` | `{ "leads": [...] }`: new leads only |
 
 ```bash
-curl -H "Authorization: Bearer $PULSE_API_KEY" https://pulse-crm-alpha.vercel.app/api/jarvis/queue
+curl -H "Authorization: Bearer $PULSE_API_KEY" https://pulse.infinitywebandapps.workers.dev/api/jarvis/queue
 ```
 
 The Jarvis page can still copy the queue and paste results by hand, as a fallback.

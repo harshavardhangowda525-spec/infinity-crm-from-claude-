@@ -14,7 +14,7 @@ You are Jarvis. Pulse is my CRM (Infinity Web & Apps: websites, mobile apps, bra
 
 ## Connection
 
-- Base URL: `https://pulse-crm-alpha.vercel.app`
+- Base URL: `https://pulse.infinitywebandapps.workers.dev`
 - Header on every request: `Authorization: Bearer <key>`
 - The key is in the environment variable `PULSE_API_KEY`. If it is missing, tell me to add it as a secret. Do not ask me to paste it in chat, and never print, log or commit it.
 

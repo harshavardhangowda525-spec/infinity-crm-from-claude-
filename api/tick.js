@@ -1,5 +1,5 @@
-/* Runs by itself: every 15 minutes from 9 to 9, and at 2 at night (see "schedules" in vercel.json).
-   Private: only Vercel's scheduler can call it. Each step stands alone, so one failure never stops the others. */
+/* Runs by itself: every 15 minutes from 9 to 9, and at 2 at night (see "triggers" in wrangler.jsonc).
+   Private: only Cloudflare's timetable can start it, there is no address for it. Each step stands alone, so one failure never stops the others. */
 const { mutate, load, getRow, once, Store } = require('./_lib');
 const { later } = require('./_google');
 const { notify } = require('./_push');

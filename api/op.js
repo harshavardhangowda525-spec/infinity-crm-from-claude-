@@ -12,6 +12,5 @@ module.exports = handler({ method: 'POST', auth: 'user' }, async (req, res) => {
   /* automatic sending: a message that is due goes out now, not at the next 15-minute run */
   const s = out.state, now = Date.now(), due = s.settings.auto.mode === 'auto' && s.msgs.some(m => m.state === 'ready' && m.at <= now && !Store.TEMPLATES[m.kind].ask);
   const p = (async () => { const sent = due && await W.flush().catch(e => { console.error('send now:', e.message); }); return later(sent || out); })();
-  try { require('@vercel/functions').waitUntil(p); } catch (e) { /* not on Vercel */ }
   return p;
 });

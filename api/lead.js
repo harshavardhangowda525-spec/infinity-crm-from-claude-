@@ -18,6 +18,5 @@ module.exports = handler({}, async (req, res) => {
   if (!out.result.ok) return page(429, 'Please try again later', 'Too many enquiries just now. Please try again in an hour.');
   page(200, 'Thank you', 'We will call you soon.');
   const p = notify({ title: (out.result.again ? 'Enquiry again: ' : 'New lead: ') + out.result.name, body: String(b.message || b.phone).slice(0, 160), url: '/clients?id=' + out.result.id, tag: out.result.id }).catch(e => console.error(e.message));
-  try { require('@vercel/functions').waitUntil(p); } catch (e) { /* not on Vercel */ }
-  return later(out);
+  return Promise.all([p, later(out)]);
 });

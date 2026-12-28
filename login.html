@@ -15,24 +15,25 @@
 <div class="lg-wrap">
   <form class="card lg-card" id="f">
     <span class="brand"><i>◆</i>Pulse</span>
-    <h1>Welcome back</h1>
-    <p>Sign in to your client ledger.</p>
+    <h1 id="h">Welcome back</h1>
+    <p id="s">Sign in to your client ledger.</p>
     <div class="lg-hero"><b>Clients · follow-ups · Jarvis</b>Everything saves to your database and shows on every device.</div>
-    <label class="lbl" for="pw">Password</label>
+    <label class="lbl" for="pw" id="l">Password</label>
     <input class="in" id="pw" type="password" autocomplete="current-password" required autofocus style="background:var(--thbg)">
     <button class="btn pri" type="submit" style="width:100%;justify-content:center;margin-top:14px;height:44px">Sign in</button>
     <div class="err" id="err" role="alert"></div>
   </form>
 </div>
 <script>
-document.getElementById('f').onsubmit=async e=>{
- e.preventDefault();const err=document.getElementById('err');err.textContent='';
- const b=e.target.querySelector('button');b.disabled=true;b.textContent='Signing in…';
- try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({password:document.getElementById('pw').value})});
-  if(r.ok){location.href='/';return}
-  err.textContent=r.status===401?'That password isn’t right.':'Could not sign in ('+r.status+').';
+const $=i=>document.getElementById(i),setup=(/^#setup=([\w-]{20,})$/.exec(location.hash)||[])[1],go=setup?'Save and open Pulse':'Sign in',btn=$('f').querySelector('button');
+if(setup){$('h').textContent='Choose a password';$('s').textContent='You will use it to open Pulse on every device.';$('l').textContent='New password, at least 8 letters or numbers';$('pw').autocomplete='new-password';$('pw').minLength=8;btn.textContent=go}
+$('f').onsubmit=async e=>{
+ e.preventDefault();const err=$('err');err.textContent='';btn.disabled=true;btn.textContent='One moment…';
+ try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({password:$('pw').value,setup})});
+  if(r.ok){location.replace('/');return}
+  err.textContent=r.status===401?'That password isn’t right.':r.status===410?'This link has been used or is too old. Open /login to sign in.':((await r.json().catch(()=>({}))).error||'Could not sign in ('+r.status+').');
  }catch(x){err.textContent='No connection. Try again.'}
- b.disabled=false;b.textContent='Sign in';
+ btn.disabled=false;btn.textContent=go;
 };
 </script>
 </body></html>

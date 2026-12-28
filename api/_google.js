@@ -1,11 +1,11 @@
 /* Google Calendar: puts open follow-ups and meetings on the owner's calendar. One way, Pulse → Google.
    Row 3 of crm_doc holds { clientId, secret, refresh (both encrypted), events: { followupId: [hash, due] }, lock, dirty, lastSync, error }. */
 const crypto = require('crypto');
-const { load, sql, Store } = require('./_lib');
+const { load, sql, merge, putRow, Store } = require('./_lib');
 const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 const API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 const TOKEN = 'https://oauth2.googleapis.com/token';
-const SITE = 'https://pulse-crm-alpha.vercel.app';
+const { SITE } = Store;
 const LOCK = 90e3, BUDGET = 40e3;
 
 const key = () => { if (!process.env.SESSION_SECRET) throw new Error('SESSION_SECRET is missing'); return crypto.createHash('sha256').update('pulse.google.' + process.env.SESSION_SECRET).digest(); };
@@ -17,17 +17,14 @@ function open(s) {
   const b = Buffer.from(s, 'base64'), d = crypto.createDecipheriv('aes-256-gcm', key(), b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28));
   return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
 }
-/* what was entered in Pulse wins; otherwise GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET from Vercel */
+/* what was entered in Pulse wins; otherwise GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET from the settings on Cloudflare */
 async function row() {
   const r = await sql()`select state from crm_doc where id = 3`, e = process.env;
   if (r.length && r[0].state.clientId) return r[0].state;
   return e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET ? { clientId: e.GOOGLE_CLIENT_ID.trim(), secret: seal(e.GOOGLE_CLIENT_SECRET.trim()), events: {} } : null;
 }
-async function put(state) {
-  await sql()`insert into crm_doc (id, version, state) values (3, 1, ${JSON.stringify(state)}::jsonb)
-              on conflict (id) do update set state = excluded.state, version = crm_doc.version + 1, updated_at = now()`;
-}
-async function patch(p) { await sql()`update crm_doc set state = state || ${JSON.stringify(p)}::jsonb, updated_at = now() where id = 3`; }
+const put = state => putRow(3, state);
+const patch = p => merge(3, p);
 
 async function tokenCall(params) {
   const r = await fetch(TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params), signal: AbortSignal.timeout(15e3) });
@@ -95,11 +92,11 @@ async function sync(doc) {
   const began = Date.now();
   while (Date.now() - began < BUDGET) {
     const now = Date.now();
-    const got = await sql()`update crm_doc set state = state || jsonb_build_object('lock', ${now + LOCK}::bigint, 'dirty', false)
-      where id = 3 and state->>'refresh' is not null and coalesce((state->>'lock')::bigint, 0) < ${now}::bigint returning state`;
+    const got = await sql()`update crm_doc set state = json_set(state, '$.lock', ${now + LOCK}, '$.dirty', json('false'))
+      where id = 3 and json_extract(state, '$.refresh') is not null and coalesce(json_extract(state, '$.lock'), 0) < ${now} returning state`;
     if (!got.length) {
       /* someone else is syncing: leave a mark for them. If they finished just before the mark, do it here. */
-      const m = await sql()`update crm_doc set state = state || '{"dirty":true}'::jsonb where id = 3 and state->>'refresh' is not null returning coalesce((state->>'lock')::bigint, 0) as lock`;
+      const m = await sql()`update crm_doc set state = json_set(state, '$.dirty', json('true')) where id = 3 and json_extract(state, '$.refresh') is not null returning coalesce(json_extract(state, '$.lock'), 0) as lock`;
       if (m.length && Number(m[0].lock) < Date.now()) { doc = null; continue; }
       return;
     }
@@ -127,15 +124,14 @@ async function sync(doc) {
       p.error = ['invalid_grant', 'invalid_client', 'unauthorized_client', 'api_off'].includes(e.code) ? e.code : 'failed';
     }
     p.events = events; p.left = left;
-    const end = await sql()`update crm_doc set state = state || ${JSON.stringify(p)}::jsonb, updated_at = now() where id = 3 and state->>'refresh' = ${g.refresh} returning state->>'dirty' as dirty`;
-    if (!end.length || p.error || left || end[0].dirty !== 'true') return;
+    const end = await merge(3, p, ['refresh', g.refresh]);
+    if (!end.length || p.error || left || !end[0].state.dirty) return;
     doc = null;   // changed meanwhile: read it fresh
   }
 }
 /* after the response is sent, so saving in Pulse stays quick */
 function later(doc) {
   const p = sync(doc).catch(e => console.error('calendar sync:', e.message));
-  try { require('@vercel/functions').waitUntil(p); } catch (e) { /* not on Vercel */ }
   return p;
 }
 /* times taken in the owner's calendar, as [from, to]. null: no calendar connected. Throws when Google can't be asked.

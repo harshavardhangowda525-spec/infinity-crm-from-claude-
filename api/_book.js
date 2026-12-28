@@ -20,6 +20,5 @@ module.exports = handler({}, async (req, res) => {
   if (!r.ok) { Store._set(out.state); return send(res, r.why === 'taken' ? 409 : r.why === 'busy' ? 429 : 400, Object.assign({ error: { taken: 'Someone just took that time. Please pick another.', busy: 'Too many bookings just now. Please try again in an hour.', phone: 'Please enter your name and phone number', has: 'This number already has a meeting booked. To change it, please reply to us on WhatsApp.' }[r.why] }, r.why === 'taken' ? { days: Store.slots(busy) } : {})); }
   send(res, 200, { ok: true, at: +b.at, c: r.c });
   const p = Promise.all([notify({ title: `${r.name} ${r.moved ? 'moved the meeting' : 'booked a meeting'}`, body: Store.when(+b.at), url: '/clients?id=' + r.id, tag: 'book_' + r.id }).catch(e => console.error(e.message)), G.later(out)]);
-  try { require('@vercel/functions').waitUntil(p); } catch (e) { /* not on Vercel */ }
   return p;
 });

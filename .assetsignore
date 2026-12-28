@@ -1,0 +1,7 @@
+# everything that is not a page
+*
+!/*.html
+!/assets
+!/assets/**
+!/sw.js
+!/manifest.webmanifest

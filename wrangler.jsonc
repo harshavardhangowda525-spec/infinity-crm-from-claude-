@@ -1,0 +1,17 @@
+{
+  // Pulse on Cloudflare. See "Putting changes live" in README.md.
+  "name": "pulse",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": ".", "binding": "ASSETS", "run_worker_first": true, "html_handling": "auto-trailing-slash" },
+  "rules": [{ "type": "Data", "globs": ["**/*.ttf", "**/*.gz"], "fallthrough": true }],
+  "d1_databases": [{ "binding": "DB", "database_name": "pulse", "database_id": "58262bd2-e8dc-4c75-9635-bf10de8eca8e" }],
+  "durable_objects": { "bindings": [{ "name": "PULSE", "class_name": "PulseServer" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PulseServer"] }],
+  // UTC. 9:00 to 20:45 and 2:00 in India (the Worker skips the extra runs at the edges)
+  "triggers": { "crons": ["*/15 3-15 * * *", "30 20 * * *"] },
+  "observability": { "enabled": true }
+}

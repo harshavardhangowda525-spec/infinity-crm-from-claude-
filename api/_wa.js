@@ -3,6 +3,7 @@ const { mutate, getRow, patchRow, Store } = require('./_lib');
 const { open } = require('./_google');
 const GRAPH = 'https://graph.facebook.com/v26.0/';
 const LANG = 'en';
+const OLD = 'https://pulse-crm-alpha.vercel.app/api/wa-hook';   // where Pulse lived before Cloudflare; its receiver is moved here
 /* Kapso (keeps the number in the WhatsApp Business app) offers the same calls as Meta. Its key is stored as 'kapso:<key>'. */
 const KAPSO = 'https://api.kapso.ai/', viaKapso = t => t.startsWith('kapso:');
 async function kapso(token, path, payload, method) {
@@ -14,7 +15,7 @@ async function kapso(token, path, payload, method) {
 /* asks Kapso to pass replies on to Pulse. One receiver per number, so another app's is never replaced. */
 async function hook(token, phoneId, url, secret) {
   const base = `platform/v1/whatsapp/phone_numbers/${phoneId}/webhooks`, mine = ((await kapso(token, base)).data || []).filter(x => x.kind === 'meta');
-  const other = mine.find(x => x.url !== url), own = mine.find(x => x.url === url);
+  const own = mine.find(x => x.url === url) || mine.find(x => x.url === OLD), other = mine.find(x => x !== own && x.url !== OLD);
   if (other) throw Object.assign(new Error('Another app already receives this number’s replies in Kapso. Remove that Meta webhook there first.'), { meta: true });
   await kapso(token, base + (own ? '/' + encodeURIComponent(own.id) : ''), { whatsapp_webhook: { kind: 'meta', url, secret_key: secret, active: true } }, own ? 'PATCH' : 'POST');
 }

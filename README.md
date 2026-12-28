@@ -32,25 +32,27 @@ A day-to-day CRM for Infinity Web & Apps. It's built on the Pulse Bento design a
 
 ## Live
 
-https://pulse-crm-alpha.vercel.app. Sign in with `APP_PASSWORD`.
+https://pulse.infinitywebandapps.workers.dev. Everything runs on Cloudflare.
 
-- **Hosting:** Vercel project `pulse-crm` (team "infinity web and apps"). Static pages, plus functions in `api/`.
-- **Database:** Neon project `pulse-crm` (Singapore), table `crm_doc`. All the CRM data is one versioned JSON document. Each change runs as an operation, using the same `assets/store.js` code on the server as in the browser.
-- **Environment variables (Vercel):**
-  - `DATABASE_URL`
-  - `APP_PASSWORD`: your sign-in password
-  - `SESSION_SECRET`
-  - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`: used until others are entered on the Calendar page
-  - `JARVIS_API_KEY`: only used until a key is created on the Jarvis page
+- **Pages:** static files, served by the Worker `pulse` (`worker/index.js`). Only a signed-in owner gets them, except the pages clients open.
+- **Server:** the code in `api/` runs inside one Durable Object, `PulseServer`, which gets more computing time than a plain Worker on the free plan.
+- **Database:** D1 database `pulse` (`worker/schema.sql`). All the CRM data is one versioned JSON document in `crm_doc`. Each change runs as an operation, using the same `assets/store.js` code on the server as in the browser. A row holds at most 2 MB, so a large document is stored compressed (`api/_db.js`).
+- **Password:** chosen by the owner with a one-time link (`/login#setup=<code>`). Only a fingerprint is kept, in `crm_doc` row 7.
+- **Secrets** (Cloudflare, Worker `pulse`, Settings): `SESSION_SECRET`, and `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` until others are entered on the Calendar page. Changing `SESSION_SECRET` signs everyone out and means connecting Google and WhatsApp again.
+- **Time:** Cloudflare runs in UTC. `worker/india.js` makes local dates mean India time.
+- **Before Cloudflare** (until December 2026) Pulse ran on Vercel with a Neon database.
 
-  Change any of them in Vercel, then redeploy. Changing `SESSION_SECRET` also means connecting Google Calendar again.
+### Putting changes live
+
+`npm install`, then `npx wrangler deploy` while signed in to Cloudflare. `npx wrangler dev` runs it on a computer.
+
 - **Google Calendar:** connected on the Calendar page. The client secret and Google's token are stored encrypted in `crm_doc` row 3. Follow-ups and meetings go from Pulse to Google (`api/_google.js`), never the other way.
 
 ## Automations
 
-Switches are on the Automations page (`settings.auto`). They run on Vercel, so no laptop and no Jarvis is needed.
+Switches are on the Automations page (`settings.auto`). They run on Cloudflare, so no laptop and no Jarvis is needed.
 
-- `api/tick.js` runs every 15 minutes from 9:00 to 21:00 and at 2:00 (India time), set in `vercel.json` under `schedules`. Only Vercel can call it. Schedules run only on the production deployment.
+- `api/tick.js` runs every 15 minutes from 9:00 to 21:00 and at 2:00 (India time), set in `wrangler.jsonc` under `triggers`. It has no address, so nobody else can start it.
 - **Messages:** `sweep()` in `assets/store.js` keeps the list of waiting WhatsApp messages. With one tap, the owner sends them from their own WhatsApp. With official WhatsApp (`api/_wa.js`), Pulse sends them. The missed-call message is never sent without a tap.
 - **Webhook:** Meta sends replies to `api/wa-hook.js`. Every call is checked against the app secret.
 - **Website form:** posts to `/api/lead?k=<site key>`, at most 30 an hour.
@@ -62,7 +64,7 @@ Switches are on the Automations page (`settings.auto`). They run on Vercel, so n
 - **Alerts:** Web Push (`api/_push.js`, `sw.js`).
 - **Backups:** table `crm_backup`, last 30.
 
-`crm_doc` rows: 1 CRM data, 2 Jarvis key, 3 Google, 4 WhatsApp, 5 alerts and daily job marks, 6 Razorpay keys. Secrets in them are encrypted with a key made from `SESSION_SECRET`; changing it means connecting Google and WhatsApp again and turning alerts on again.
+`crm_doc` rows: 1 CRM data, 2 Jarvis key, 3 Google, 4 WhatsApp, 5 alerts and daily job marks, 6 Razorpay keys, 7 password. Secrets in them are encrypted with a key made from `SESSION_SECRET`; changing it means connecting Google and WhatsApp again and turning alerts on again.
 
 ## Run locally
 
@@ -77,7 +79,7 @@ See [docs/JARVIS_API.md](docs/JARVIS_API.md).
 - `assets/pulse.css`: the design system
 - `assets/crm.css`: CRM components
 - `assets/store.js`: data, alerts and Jarvis rules (shared by browser and server)
-- `api/`: sign-in, state, operations, Jarvis endpoints. Small ones share `api/[name].js` and `api/jarvis/[name].js`, because the free Vercel plan allows 12 functions per site
+- `api/`: sign-in, state, operations, Jarvis endpoints. Small ones share `api/[name].js` and `api/jarvis/[name].js`
 - `assets/leadfile.js`, `assets/importer.js`: lead file reading, and the import screen
 - `assets/shell.js`: header, bell, drawers and notifications
 

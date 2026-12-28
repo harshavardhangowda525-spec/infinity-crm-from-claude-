@@ -328,12 +328,12 @@
     missed: { n: 'Missed call', cat: 'MARKETING', tpl: 'pulse_missed_call', ask: 1, x: `Hello {{1}}, this is ${BRAND}. We tried calling you about a website for your business. When is a good time to talk? Reply STOP if you don’t want messages from us.`, eg: ['Asha'] },
     follow: { n: 'Follow-up', cat: 'MARKETING', tpl: 'pulse_follow_up', x: `Hello {{1}}, this is ${BRAND}. {{2}} Reply here, or tell us a good time to call. Reply STOP if you don’t want messages from us.`, eg: ['Asha', 'We are checking in about your website.'] },
     pay: { n: 'Payment', cat: 'UTILITY', tpl: 'pulse_payment', x: `Hello {{1}}, a reminder from ${BRAND}: {{2}} is due for your {{3}} project. Please tell us once it is paid. Thank you.`, eg: ['Asha', '₹12,500', 'Website'] },
-    quote: { n: 'Quote', cat: 'UTILITY', tpl: 'pulse_quote', x: `Hello {{1}}, here is the quote you asked for from ${BRAND}. {{2}}, total {{3}}: {{4}} Tell us if you have any questions.`, eg: ['Asha', 'Website', '₹25,000', 'https://pulse-crm-alpha.vercel.app/api/quote?t=example'] }
+    quote: { n: 'Quote', cat: 'UTILITY', tpl: 'pulse_quote', x: `Hello {{1}}, here is the quote you asked for from ${BRAND}. {{2}}, total {{3}}: {{4}} Tell us if you have any questions.`, eg: ['Asha', 'Website', '₹25,000', 'https://pulse.infinitywebandapps.workers.dev/api/quote?t=example'] }
   };
   Object.assign(TEMPLATES, {
-    details: { n: 'Work and prices', cat: 'MARKETING', tpl: 'pulse_work_and_prices', x: `Hello {{1}}, this is ${BRAND}. Here are the services and prices you asked for: {{2}} Reply here with any question. Reply STOP if you don’t want messages from us.`, eg: ['Asha', 'https://pulse-crm-alpha.vercel.app/work'] },
-    book: { n: 'Booking link', cat: 'UTILITY', tpl: 'pulse_booking_link', x: `Hello {{1}}, this is ${BRAND}. As we discussed on the call, please pick a time for our meeting here: {{2}} You will get a confirmation as soon as you choose.`, eg: ['Asha', 'https://pulse-crm-alpha.vercel.app/book'] },
-    step: { n: 'Next step', cat: 'UTILITY', tpl: 'pulse_next_step', x: `Hello {{1}}, this is ${BRAND}. For your {{2}} project, the next step is to {{3}}. You can do it on this page: {{4}} Reply here if you need help.`, eg: ['Asha', 'Website', 'approve the quote', 'https://pulse-crm-alpha.vercel.app/deal?t=example'] }
+    details: { n: 'Work and prices', cat: 'MARKETING', tpl: 'pulse_work_and_prices', x: `Hello {{1}}, this is ${BRAND}. Here are the services and prices you asked for: {{2}} Reply here with any question. Reply STOP if you don’t want messages from us.`, eg: ['Asha', 'https://pulse.infinitywebandapps.workers.dev/work'] },
+    book: { n: 'Booking link', cat: 'UTILITY', tpl: 'pulse_booking_link', x: `Hello {{1}}, this is ${BRAND}. As we discussed on the call, please pick a time for our meeting here: {{2}} You will get a confirmation as soon as you choose.`, eg: ['Asha', 'https://pulse.infinitywebandapps.workers.dev/book'] },
+    step: { n: 'Next step', cat: 'UTILITY', tpl: 'pulse_next_step', x: `Hello {{1}}, this is ${BRAND}. For your {{2}} project, the next step is to {{3}}. You can do it on this page: {{4}} Reply here if you need help.`, eg: ['Asha', 'Website', 'approve the quote', 'https://pulse.infinitywebandapps.workers.dev/deal?t=example'] }
   });
   const one = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
   const ampm = t => new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase();
@@ -383,7 +383,7 @@
     else S.msgs.push({ id, clientId, kind, at: Date.now(), vars, state: 'ready', ref: x.id || '' });
     if (!silent) emit(); return { ok: true, id };
   }
-  const SITE = 'https://pulse-crm-alpha.vercel.app';
+  const SITE = 'https://pulse.infinitywebandapps.workers.dev';
   const line = step => one(S.settings.auto.lines[(step || 1) - 1]) || 'We are checking in about your website.';
   /* after a follow-up message: the next one, or a call once all of them went out. A reply stops it. */
   function nextStep(f, o) {

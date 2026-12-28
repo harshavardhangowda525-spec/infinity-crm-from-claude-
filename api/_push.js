@@ -1,5 +1,5 @@
 /* Alerts on the owner's phone or computer (Web Push). Row 5 holds { vapid: { pub, key (encrypted) }, subs } next to the daily job marks. */
-const lib = () => import('web-push').then(m => m.default || m);   // ES module only: Vercel can't require() it
+const lib = () => import('web-push').then(m => m.default || m);
 const { getRow, patchRow } = require('./_lib');
 const { seal, open } = require('./_google');
 const { Store } = require('./_lib');

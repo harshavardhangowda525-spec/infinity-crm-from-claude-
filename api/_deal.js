@@ -39,7 +39,7 @@ module.exports = handler({}, async (req, res) => {
     const out = await mutate(S => { const q = find(S.state, t); if (!q) return { ok: false }; const p = q.ok && S.srv.dealProject(q); return Object.assign({ name: (S.client(q.clientId) || {}).name }, f(S, q, p)); }, true), r = out.result;
     if (!r.ok) return send(res, 409, { error: 'That can’t be done right now. Please reply to us on WhatsApp.' });
     send(res, 200, await view(out.state, find(out.state, t)));
-    if (r.first) { const w = Promise.all([notify(Object.assign({ url: '/projects', tag: 'deal_' + q.id }, say(r))).catch(e => console.error(e.message)), later(out)]); try { require('@vercel/functions').waitUntil(w); } catch (e) { /* not on Vercel */ } return w; }
+    if (r.first) { const w = Promise.all([notify(Object.assign({ url: '/projects', tag: 'deal_' + q.id }, say(r))).catch(e => console.error(e.message)), later(out)]); return w; }
   };
   if (b.a === 'approve') return step((S, q) => (over(q) ? { ok: false } : S.srv.dealApprove(q)), r => ({ title: `${r.name} approved the quote`, body: `${Store.inrFull(q.price)}. Pulse now asks for the advance.` }));
   if (!p || p.started) return send(res, 409, { error: p ? 'Everything is done here already' : 'Please approve the quote first' });
@@ -49,7 +49,7 @@ module.exports = handler({}, async (req, res) => {
   if (b.a === 'file') {
     if ((p.files || []).length >= 15) return send(res, 400, { error: 'That’s 15 pictures already. You can send more on WhatsApp.' });
     const id = crypto.randomBytes(16).toString('base64url'), name = Store.srv.word(b.name, 80) || 'Picture', k = b.k === 'logo' ? 'logo' : 'photo';
-    if (!(await F.save(id, p.id, name, b.data))) return send(res, 400, { error: 'Please choose a JPG, PNG or WebP picture under 2.5 MB' });
+    if (!(await F.save(id, p.id, name, b.data))) return send(res, 400, { error: 'Please choose a JPG, PNG or WebP picture under 1.4 MB' });
     const out = await mutate(S => { const q = find(S.state, t), p = q && S.srv.dealProject(q); return p ? S.srv.dealFile(p, { id, k, name }) : { ok: false }; });
     if (!out.result.ok) { await F.drop(id); return send(res, 409, { error: 'That picture could not be added' }); }
     return send(res, 200, { id, k, name });

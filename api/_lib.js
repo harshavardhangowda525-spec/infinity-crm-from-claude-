@@ -1,18 +1,15 @@
-/* Shared server helpers: Neon storage, sessions, Jarvis key. */
+/* Shared server helpers: storage, sessions, Jarvis key. */
 process.env.TZ = 'Asia/Kolkata';   // quiet hours and dates follow India time, not the server's UTC
 const crypto = require('crypto');
-const { neon } = require('@neondatabase/serverless');
+const { sql, merge, pack } = require('./_db');
 const Store = require('../assets/store.js');
-
-let _sql;
-const sql = () => (_sql = _sql || neon(process.env.DATABASE_URL));
 
 /* The whole CRM is one JSON document with a version number; every write is an operation
    run by the same code the browser uses, and saved only if nobody wrote in between. */
 async function load() {
   const r = await sql()`select version, state from crm_doc where id = 1`;
   if (r.length) return { version: r[0].version, state: r[0].state };
-  await sql()`insert into crm_doc (id, version, state) values (1, 0, ${JSON.stringify(Store.blank())}::jsonb) on conflict (id) do nothing`;
+  await sql()`insert into crm_doc (id, version, state) values (1, 0, ${pack(Store.blank())}) on conflict (id) do nothing`;
   return load();
 }
 /* quiet: nothing is written when nothing changed */
@@ -24,7 +21,7 @@ async function mutate(fn, quiet) {
     const result = fn(Store);           // synchronous: nothing else touches Store in between
     const state = JSON.stringify(Store.state);
     if (quiet && state === before) return { version: d.version, state: d.state, result, same: true };
-    const r = await sql()`update crm_doc set state = ${state}::jsonb, version = version + 1, updated_at = now()
+    const r = await sql()`update crm_doc set state = ${pack(state)}, version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                           where id = 1 and version = ${d.version} returning version`;
     if (r.length) return { version: r[0].version, state: JSON.parse(state), result };
     await new Promise(ok => setTimeout(ok, 40 + Math.random() * 120));
@@ -34,14 +31,13 @@ async function mutate(fn, quiet) {
 
 /* the other rows of crm_doc: 2 Jarvis key, 3 Google, 4 WhatsApp, 5 phone alerts and daily jobs */
 const getRow = async id => { const r = await sql()`select state from crm_doc where id = ${id}`; return r.length ? r[0].state : null; };
-const patchRow = (id, p) => sql()`insert into crm_doc (id, version, state) values (${id}, 1, ${JSON.stringify(p)}::jsonb)
-  on conflict (id) do update set state = crm_doc.state || excluded.state, version = crm_doc.version + 1, updated_at = now()`;
-const putRow = (id, s) => sql()`insert into crm_doc (id, version, state) values (${id}, 1, ${JSON.stringify(s)}::jsonb)
-  on conflict (id) do update set state = excluded.state, version = crm_doc.version + 1, updated_at = now()`;
+const patchRow = async (id, p) => { await sql()`insert into crm_doc (id, version, state) values (${id}, 0, '{}') on conflict (id) do nothing`; return merge(id, p); };
+const putRow = (id, s) => sql()`insert into crm_doc (id, version, state) values (${id}, 1, ${JSON.stringify(s)})
+  on conflict (id) do update set state = excluded.state, version = crm_doc.version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
 /* true for the first caller only, so a daily job never runs twice */
 async function once(job, mark) {
-  await sql()`insert into crm_doc (id, version, state) values (5, 1, '{}'::jsonb) on conflict (id) do nothing`;
-  const r = await sql()`update crm_doc set state = state || jsonb_build_object(${job}::text, ${mark}::text) where id = 5 and coalesce(state->>${job}::text, '') <> ${mark}::text returning id`;
+  await sql()`insert into crm_doc (id, version, state) values (5, 1, '{}') on conflict (id) do nothing`;
+  const r = await sql()`update crm_doc set state = json_set(state, '$.' || ${job}, ${mark}) where id = 5 and coalesce(json_extract(state, '$.' || ${job}), '') <> ${mark} returning id`;
   return r.length > 0;
 }
 
@@ -67,8 +63,7 @@ async function jarvisKey() {
 async function newJarvisKey() {
   const key = 'pulse_' + crypto.randomBytes(32).toString('base64url');
   const state = { hash: hash(key).toString('hex'), createdAt: Date.now() };
-  await sql()`insert into crm_doc (id, version, state) values (2, 1, ${JSON.stringify(state)}::jsonb)
-              on conflict (id) do update set state = excluded.state, version = crm_doc.version + 1, updated_at = now()`;
+  await putRow(2, state);
   return { key, createdAt: state.createdAt };
 }
 async function isJarvis(req) {
@@ -103,4 +98,4 @@ function handler(o, fn) {
     }
   };
 }
-module.exports = { getRow, patchRow, putRow, once, sql, Store, load, mutate, send, body, handler, sessionCookie, same, isUser, jarvisKey, newJarvisKey };
+module.exports = { merge, getRow, patchRow, putRow, once, sql, Store, load, mutate, send, body, handler, sessionCookie, same, isUser, jarvisKey, newJarvisKey };
