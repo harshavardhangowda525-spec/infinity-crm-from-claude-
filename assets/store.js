@@ -568,6 +568,24 @@
     const inW = t => t >= start && t < end && t >= from, calls = S.calls.filter(x => !x.off && inW(x.at)), moved = k => S.clients.filter(c => c.history.some(h => h.to === k && !h.auto && h.from !== k && inW(h.at))).length;
     return { days: days.map(d => ({ at: d, n: calls.filter(x => sameDay(x.at, d)).length })), calls: calls.length, spoke: calls.filter(x => x.k !== 'notcontacted').length, meetings: moved('meeting'), won: moved('accepted'), money: S.projects.reduce((a, p) => a + p.payments.filter(x => x.at >= start && x.at < end).reduce((b, x) => b + x.amount, 0), 0) };
   }
+  /* everything Analytics shows for one stretch of time: results of the calls (also day by day), meetings, clients won, money */
+  function span(start, end) {
+    const from = Math.max(start, S.settings.statsFrom || 0), inS = t => t >= from && t < end, L = S.calls.filter(x => !x.off && inS(x.at)), res = Object.fromEntries(STATUSES.slice(1).map(s => [s.k, 0])), days = {};
+    L.forEach(x => { if (!(x.k in res)) return; res[x.k]++; const d = new Date(x.at).setHours(0, 0, 0, 0); (days[d] = days[d] || {})[x.k] = (days[d][x.k] || 0) + 1; });
+    const moved = k => S.clients.filter(c => c.history.some(h => h.to === k && !h.auto && h.from !== k && inS(h.at))).length;
+    return { calls: Object.values(res).reduce((a, b) => a + b, 0), res, days, meetings: moved('meeting'), won: moved('accepted'), money: S.projects.reduce((a, p) => a + p.payments.filter(x => x.at >= start && x.at < end).reduce((b, x) => b + x.amount, 0), 0) };
+  }
+  /* pick-ups and interest for every two hours of the day, last 60 days */
+  function hours() {
+    const by = {}, since = Math.max(Date.now() - 60 * DAY, S.settings.statsFrom || 0);
+    S.calls.forEach(x => { if (x.off || x.at < since) return; const h = new Date(x.at).getHours(), b = h - h % 2, o = by[b] = by[b] || { from: b, to: b + 2, n: 0, got: 0, keen: 0 }; o.n++; if (x.k !== 'notcontacted') o.got++; if (['followup', 'meeting', 'accepted'].includes(x.k)) o.keen++; });
+    return Object.values(by).sort((a, b) => a.from - b.from);
+  }
+  /* the valuation goal: where a straight climb from the start should be today, and where you are */
+  function goal(now = Date.now()) {
+    const v = S.settings.valuation, mid = (v.low + v.high) / 2, s = v.start || { at: S.settings.statsFrom || now, mid }, by = new Date(v.by + 'T23:59:59').getTime(), k = by > s.at ? Math.min(1, Math.max(0, (now - s.at) / (by - s.at))) : 1, plan = s.mid + (v.target - s.mid) * k, left = Math.ceil((by - now) / DAY);
+    return { mid, start: s, by, plan, k, left, gap: plan - mid, weekly: left > 0 ? Math.max(0, v.target - mid) / Math.max(1, left / 7) : 0, log: (v.log || []).filter(x => x.at >= s.at), state: mid >= v.target ? 'done' : now > by ? 'over' : mid >= plan * .98 ? 'on' : 'behind' };
+  }
   /* the two hours with the most pick-ups in the last 60 days, once there are enough calls to tell */
   function bestTime() {
     const by = {}, since = Math.max(Date.now() - 60 * DAY, S.settings.statsFrom || 0);
@@ -792,6 +810,10 @@
     const k = String(path).split('.'); let o = S.settings;
     for (let i = 0; i < k.length - 1; i++) { if (!o[k[i]] || typeof o[k[i]] !== 'object') return; o = o[k[i]]; }
     if (!(k[k.length - 1] in o)) return;
+    if (path === 'valuation' && val) {   // remember each update; a new target or date starts a new climb
+      const p = o.valuation, now = Date.now(), mid = x => (x.low + x.high) / 2, same = p.target === val.target && p.by === val.by, s = same ? p.start || { at: S.settings.statsFrom || now, mid: mid(p) } : { at: now, mid: mid(val) };
+      val = { low: val.low, high: val.high, target: val.target, by: val.by, start: s, log: (p.log || []).filter(x => !sameDay(x.at, now)).concat({ at: now, mid: mid(val) }).slice(-80) };
+    }
     o[k[k.length - 1]] = val; emit();
   }
   function markRead(ids) { (ids || alerts().map(a => a.id)).forEach(i => S.read[i] = 1); emit(); }
@@ -945,7 +967,7 @@
     STATUSES, ORDER, LISTS, closed, spoke, texts, dated, dupFinder, dial, strays, callQueue, callsToday, DAY, HOUR, esc, inr, inrFull, time, date, when, rel, sameDay, name,
     get state() { return S; }, on: f => (subs.add(f), () => subs.delete(f)),
     client, clients, followups, nextFollowup, activity, alerts, stats,
-    kindOf, line, dateIn, TEMPLATES, STAGES, PLANS, SITE, RESULTS, retryTime, workday, threads, suggest, slots, deal, advance, lastQuote, off, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, monday, bestTime, today, ampm, srv,
+    kindOf, line, dateIn, TEMPLATES, STAGES, PLANS, SITE, RESULTS, retryTime, workday, threads, suggest, slots, deal, advance, lastQuote, off, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, span, hours, goal, monday, bestTime, today, ampm, srv,
     jarvis: { queue: jarvisQueue }, exportAll, blank,
     applyOp, OPS: Object.keys(OPS),
     _set(state) { S = state; normalize(); },

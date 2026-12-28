@@ -5,64 +5,136 @@
 </head><body>
 <div class="wrap">
 <header id="shell"></header>
-<div class="ph"><div class="head"><h1>Analytics</h1><p id="sub"></p></div><div class="sp"></div><div class="chips" id="tabs"><button data-t="">Valuation</button><button data-t="week">Your week</button></div><button class="btn" id="edit">Update valuation</button></div>
-<div id="weekV" hidden></div>
-<div id="valV">
-<section class="card" id="form" style="margin-bottom:14px" hidden><form class="f" id="vf">
+<div class="ph"><div class="head"><h1>Analytics</h1><p id="sub"></p></div><div class="sp"></div><div class="chips" id="tabs"><button data-t="week">Week by week</button><button data-t="all">Everything</button></div></div>
+<div class="wkn" id="nav"><button class="btn" data-w="1">‹ Earlier</button><b id="wk"></b><button class="btn" data-w="-1">Later ›</button></div>
+<section class="card flow" id="flow">
+  <svg class="gr" aria-hidden="true"><filter id="grn"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1 0 0 0 -.3"/></filter><rect width="100%" height="100%" filter="url(#grn)"/></svg>
+  <div class="ch"><div><h3>Where your calls went</h3><p id="fhint">Tap a result to follow only that one</p></div></div>
+  <div class="flv"><canvas id="cv" aria-hidden="true"></canvas><div class="fln"><b id="tot"></b><span id="totl">calls made</span></div><div class="flb" id="res" role="group" aria-label="Results of your calls"></div></div>
+</section>
+<div class="k4" id="kpi"></div>
+<div class="grid g12 top2">
+  <section class="card s7" id="daysC"><div class="ch"><div><h3 id="dT"></h3><p id="dR"></p></div></div><div class="anb" id="days"></div></section>
+  <section class="card s5 limec" id="best"></section>
+</div>
+<section class="card goal" id="goal"><div id="gB"></div>
+  <form class="f" id="vf" hidden style="margin-top:18px">
   <div class="fl"><label for="v-low">Valuation now, from (₹)</label><input class="in" id="v-low" type="number" min="1" required></div>
   <div class="fl"><label for="v-high">Valuation now, to (₹)</label><input class="in" id="v-high" type="number" min="1" required></div>
   <div class="fl"><label for="v-target">Target (₹)</label><input class="in" id="v-target" type="number" min="1" required></div>
   <div class="fl"><label for="v-by">Target date</label><input class="in" id="v-by" type="date" required></div>
-  <div class="full"><button class="btn pri">Save</button></div></form></section>
-<div class="grid g12 top2">
-  <section class="card s8 valc"><div class="ch"><div><h3>Company valuation</h3><p>Now, and where you expect to be</p></div></div><div class="big" id="now"></div><p id="tgt"></p><svg id="g" role="img"></svg></section>
-  <section class="card s4 side" id="side"></section>
-</div>
-<section class="card"><div class="ch"><div><h3>Calls and status changes</h3><p id="since"></p></div></div><div id="bars"></div></section>
-</div>
+  <div class="full"><button class="btn" style="background:#d4ff58;color:#1b2300">Save</button></div></form>
+</section>
 </div>
 
 <script src="/assets/store.js"></script>
 <script src="/assets/shell.js"></script>
 <script>
 (function(){
-const S=Store,$=s=>document.querySelector(s),V=()=>S.state.settings.valuation;
-const span=(a,b,f)=>a===b?f(a):f(a)+'–'+f(b).replace('₹','');
-const long=d=>new Date(d+'T00:00').toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'});
-const short=n=>n>=1e5?'₹'+(+(n/1e5).toFixed(2))+' lakh':n>=1000?'₹'+(+(n/1000).toFixed(1))+'K':'₹'+n;
-function draw(){
- const g=$('#g'),w=g.clientWidth,v=V(),mid=(v.low+v.high)/2,top=Math.max(mid,v.target),y=n=>195-n/top*150,x=w-24;if(!w)return;
- g.innerHTML=`<path d="M20 195H${x}" stroke="#fff" stroke-opacity=".3"/><path d="M24 ${y(mid)}L${x} ${y(v.target)}V195H24Z" fill="#fff" opacity=".12"/><path d="M24 ${y(mid)}L${x} ${y(v.target)}" stroke="#d4ff58" stroke-width="4" stroke-dasharray="9 8" fill="none"/><circle cx="24" cy="${y(mid)}" r="8" fill="#d4ff58"/><circle cx="${x}" cy="${y(v.target)}" r="8" fill="#6a58ff" stroke="#d4ff58" stroke-width="4"/><text x="20" y="${y(mid)-46}">${span(v.low,v.high,short)}</text><text x="20" y="218">Now</text><text x="${w-14}" y="${y(v.target)-19}" text-anchor="end">${short(v.target)} target</text><text x="${w-14}" y="218" text-anchor="end">${S.date(new Date(v.by+'T00:00').getTime())}</text>`;
+const S=Store,$=s=>document.querySelector(s),V=()=>S.state.settings.valuation,calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const R=[['notcontacted','No answer','#e0a100'],['contacted','Contacted','#6a58ff'],['accepted','Accepted','#14b87a'],['rejected','Rejected','#e8375f'],['followup','Follow up','#f0673a'],['meeting','Meeting booked','#12a3ab']];
+const range=(a,b,f)=>a===b?f(a):f(a)+'–'+f(b).replace('₹',''),short=n=>n>=1e7?'₹'+(+(n/1e7).toFixed(2))+' crore':n>=1e5?'₹'+(+(n/1e5).toFixed(2))+' lakh':n>=1000?'₹'+(+(n/1000).toFixed(1))+'K':'₹'+Math.round(n);
+const hr=x=>(x%12||12)+(x%24<12?' am':' pm'),dn=(t,o)=>new Date(t).toLocaleDateString('en-IN',{weekday:o}),add=(t,n)=>{const d=new Date(t);d.setDate(d.getDate()+n);return d.getTime()};
+let back=0,all=false,sel=null,day=null,D,by=null;
+
+/* this week so far is compared with the same days and hours of the week before, and only with days Pulse was counting */
+function load(){
+ const now=Date.now(),from=S.state.settings.statsFrom||0;
+ if(all){D={start:from,end:now+1,x:S.span(from,now+1),p:null};return}
+ const start=add(S.monday(now),-7*back),end=add(start,7),stop=Math.min(end,now+1),ps=Math.max(add(start,-7),from),pe=add(stop,-7);
+ D={start,end,x:S.span(start,end),p:pe>ps?S.span(ps,pe):null,q:pe>ps&&ps>add(start,-7)?S.span(add(ps,7),stop):null,late:pe>ps&&ps>add(start,-7)?ps:0,pw:S.span(add(start,-7),start)};
+ if(!D.q)D.q=S.span(start,stop);
 }
-let back=0;
-function weekly(){
- const d=new Date(S.monday(Date.now()));d.setDate(d.getDate()-7*back);const w=S.week(d.getTime()),m=Math.max(1,...w.days.map(x=>x.n)),top=w.calls?w.days.reduce((a,x)=>x.n>a.n?x:a):null,b=S.bestTime(),v=V(),mid=(v.low+v.high)/2,left=Math.round((new Date(v.by+'T00:00')-Shell.midnight())/S.DAY),h=x=>(x%12||12)+(x<12?' am':' pm'),of=r=>Math.round(r*10);
- const dn=(x,o)=>new Date(x).toLocaleDateString('en-IN',{weekday:o});
- $('#weekV').innerHTML=`<div class="wkn"><button class="btn" data-w="1">‹ Earlier</button><b>${S.date(w.days[0].at)} to ${S.date(w.days[6].at)}</b><button class="btn" data-w="-1" ${back?'':'disabled'}>Later ›</button></div>
- <div class="strip4">${[['Calls made',w.calls,'ki2'],['Meetings booked',w.meetings,'ki7'],['Clients won',w.won,'ki1'],['Money received',S.inrFull(w.money),'ki0']].map(k=>`<div class="card ${k[2]}">${k[0]}<b>${k[1]}</b></div>`).join('')}</div>
- <div class="grid g12 top2"><section class="card s7"><div class="ch"><div><h3>Calls each day</h3><p>${top?dn(top.at,'long')+' was your strongest day':'No calls counted this week'}</p></div></div><div class="wk">${w.days.map(x=>`<div><b>${x.n}</b><i style="height:${x.n/m*72}%;${top&&x.at===top.at?'background:#15132e':''}"></i>${dn(x.at,'short')}</div>`).join('')}</div></section>
- <section class="card s5 limec"><p>Best time to call</p>${b?`<h2>${h(b.from)} to ${h(b.to)}</h2><p>About ${of(b.rate)} out of 10 people picked up. From ${h(b.worst.from)} to ${h(b.worst.to)} it was ${of(b.worst.rate)} out of 10.${S.state.settings.auto.retry?' Pulse puts retries in your best time.':''}</p>`:'<h2>Not enough calls yet</h2><p>Keep saving the result of each call. Pulse needs at least 10 calls in two different parts of the day.</p>'}</section></div>
- <section class="card"><h3>Your ${short(v.target)} target</h3><p style="margin-top:6px">Valuation now: ${span(v.low,v.high,S.inrFull)}. ${mid>=v.target?'Target reached.':`${S.inr(v.target-mid)} still to go`+(left>0?`, with ${left} ${left===1?'day':'days'} left.`:'. The target date has passed.')}</p></section>`;
+const diff=f=>D.p?f(D.q)-f(D.p):null;
+const delta=(d,fmt,good=1)=>d===null?'':`<span class="dl ${d===0?'':(d>0?1:-1)*good>0?'pos':'neg'}">${d===0?'Same as before':(d>0?'▲ Up ':'▼ Down ')+fmt(Math.abs(d))}</span>`;
+
+function flow(){
+ const x=D.x;$('#totl').textContent=x.calls===1?'call made':'calls made';count(x.calls);
+ const b=$('#res');if(!b.children.length)b.innerHTML=R.map(r=>`<button data-r="${r[0]}" style="--d:${r[2]}"><span>${r[1]}<small></small></span><b></b></button>`).join('');
+ b.classList.toggle('sel',!!sel);
+ [...b.children].forEach((el,i)=>{const k=R[i][0],n=x.res[k];el.setAttribute('aria-pressed',sel===k);el.querySelector('b').textContent=n;el.querySelector('small').textContent=x.calls?Math.round(n/x.calls*100)+'%':''});
+ $('#fhint').textContent=x.calls?(sel?'Tap it again to see everything':'Every dot is a call on its way to a result. Tap a result to follow only that one.'):all||!back?'No calls yet. Save a result after a call and it flows in here.':'No calls were counted in this week';
+ dirty=1;
 }
-function tab(){const on=location.hash==='#week';$('#weekV').hidden=!on;$('#valV').hidden=on;$('#edit').hidden=on;document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',(b.dataset.t==='week')===on));if(!on)draw()}
-$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b){history.replaceState(null,'',b.dataset.t?'#week':'/analytics');tab()}};addEventListener('hashchange',tab);
-$('#weekV').onclick=e=>{const b=e.target.closest('[data-w]');if(b){back=Math.max(0,back+ +b.dataset.w);weekly()}};
-function render(){
- weekly();tab();
- const v=V(),st=S.stats(),left=Math.round((new Date(v.by+'T00:00')-Shell.midnight())/S.DAY),pc=n=>Math.round(n/v.target*100)+'%',gap=n=>Math.max(0,v.target-n),x=n=>Math.round(v.target/n)+'×';
- $('#sub').textContent='Counting from '+S.date(S.state.settings.statsFrom)+'. Older data is left out.';
- $('#now').textContent=span(v.low,v.high,S.inrFull);
- $('#tgt').textContent=`Target: ${S.inrFull(v.target)} by ${long(v.by)}`;
- $('#g').setAttribute('aria-label',`Valuation now ${span(v.low,v.high,S.inrFull)}, target ${S.inrFull(v.target)} by ${long(v.by)}`);
- $('#side').innerHTML=[['Still to go',span(gap(v.high),gap(v.low),short)],['Progress to target',span(pc(v.low),pc(v.high),s=>s)],['Growth needed','About '+span(x(v.high),x(v.low),s=>s)],['Time left',left>0?left+(left===1?' day':' days'):'Target date reached']].map(r=>`<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('');
- $('#since').textContent='Your calls, and how many times a client moved to each status';
- const R=[['Calls made',st.calls,'#15132e'],...S.STATUSES.map(s=>[s.n,st.moves[s.k],s.dot])],m=Math.max(1,...R.map(r=>r[1]));
- $('#bars').innerHTML=R.map(r=>`<div class="br" style="--d:${r[2]}"><span>${r[0]}</span><div class="bar"><i style="width:${r[1]/m*100}%"></i></div><b class="num">${r[1]}</b></div>`).join('');
+let shown=0,cr;function count(n){cancelAnimationFrame(cr);const a=shown,t0=performance.now(),f=t=>{const k=calm()?1:Math.min(1,(t-t0)/600);shown=Math.round(a+(n-a)*(1-Math.pow(1-k,3)));$('#tot').textContent=shown.toLocaleString('en-IN');if(k<1)cr=requestAnimationFrame(f)};f(t0);if(!calm())cr=requestAnimationFrame(f)}
+
+function kpis(){
+ const x=D.x,pick=y=>y.calls?Math.round((y.calls-y.res.notcontacted)/y.calls*100):0,n=v=>v.toLocaleString('en-IN');
+ $('#kpi').innerHTML=[['Calls made',n(x.calls),diff(y=>y.calls),n,'ki2'],['Meetings booked',n(x.meetings),diff(y=>y.meetings),n,'ki7'],['Clients won',n(x.won),diff(y=>y.won),n,'ki1'],['Money received',S.inrFull(x.money),diff(y=>y.money),S.inrFull,'ki0']].map(k=>`<div class="card ${k[4]}">${k[0]}<b>${k[1]}</b>${delta(k[2],k[3])}</div>`).join('');
+ const from=S.date(S.state.settings.statsFrom);
+ if(all)return $('#sub').textContent=`Everything since ${from}, when Pulse began counting`;
+ if(!D.p)return $('#sub').textContent=`Pulse began counting on ${from}, so there is nothing to compare ${back?'this week':dn(Date.now(),'long')} with yet`;
+ const L=[['calls',diff(y=>y.calls),1],['meetings booked',diff(y=>y.meetings),1],['clients won',diff(y=>y.won),1],['money received',diff(y=>y.money),1],['pick-ups',D.p.calls>=10&&D.q.calls>=10?diff(pick):0,1],['rejections',diff(y=>y.res.rejected),-1]],u=L.filter(l=>l[1]>0).map(l=>l[0]),d=L.filter(l=>l[1]<0).map(l=>l[0]),j=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:a[0];
+ $('#sub').textContent=[u.length&&'Going up: '+j(u),d.length&&'Going down: '+j(d)].filter(Boolean).join('. ')+(u.length+d.length?'. ':'No change. ')+(back?'Against the week before':'Against the same days last week')+(D.late?`, counted from ${dn(D.late,'long')}.`:'.');
+}
+
+function days(){
+ const v=(x,t)=>{const o=x.days[t]||{};return sel?o[sel]||0:Object.values(o).reduce((a,b)=>a+b,0)},r=R.find(r=>r[0]===sel),what=n=>r?r[1].toLowerCase():n===1?'call':'calls';let L;
+ if(all){const m={};Object.keys(D.x.days).forEach(t=>{const k=new Date(+t).getDay(),i=(k+6)%7;m[i]=(m[i]||0)+v(D.x,t)});L=[0,1,2,3,4,5,6].map(i=>({t:add(S.monday(Date.now()),i),n:m[i]||0,p:0}))}
+ else L=[0,1,2,3,4,5,6].map(i=>{const t=add(D.start,i);return{t,n:v(D.x,t),p:v(D.pw,add(t,-7))}});
+ const mx=Math.max(1,...L.map(x=>Math.max(x.n,x.p))),top=L.reduce((a,x,i)=>x.n>L[a].n?i:a,0),on=day===null?top:day,c=L[on],any=L.some(x=>x.n),pre=!all&&L.some(x=>x.p);
+ $('#dT').textContent=(r?r[1]:'Calls')+(all?' by day of the week':' each day');
+ $('#dR').textContent=!any&&day===null?'Nothing counted here yet':`${dn(c.t,'long')}: ${c.n} ${what(c.n)}${c.p?`, ${c.p} the week before`:''}${day===null?(r?'. The most in one day.':'. Your busiest day.'):''}${pre&&day===null?' Dashed line: the week before.':''}`;
+ const el=$('#days');if(!el.children.length)el.innerHTML=L.map((x,i)=>`<button data-d="${i}"><em style="font-style:normal"></em><span><i style="height:3px"></i><u></u></span><small></small></button>`).join('');
+ el.style.setProperty('--d',r?r[2]:'linear-gradient(#8a5bff,#5b4bff)');
+ [...el.children].forEach((b,i)=>{const x=L[i];b.className=i===on&&any?'on':'';b.setAttribute('aria-label',`${dn(x.t,'long')}: ${x.n} ${what(x.n)}`);b.querySelector('em').textContent=x.n;b.querySelector('i').style.height=Math.max(2,x.n/mx*100)+'%';b.querySelector('u').style.cssText=x.p?`height:${x.p/mx*100}%`:'display:none';b.querySelector('small').textContent=dn(x.t,'short')});
+}
+
+/* best time: by pick-ups, or by interest (follow up, meeting or accepted) */
+function best(){
+ const H=S.hours(),ok=H.filter(h=>h.n>=10&&h.from>=8&&h.from<20),rate=(h,m)=>h[m]/h.n,sum=f=>H.reduce((a,h)=>a+f(h),0),n=sum(h=>h.n),miss=n-sum(h=>h.got),spread=m=>ok.length>1?Math.max(...ok.map(h=>rate(h,m)))-Math.min(...ok.map(h=>rate(h,m))):0;
+ const m=by||(spread('got')>=.1?'got':'keen'),B=ok.slice().sort((a,b)=>rate(b,m)-rate(a,m)),b=B[0],w=B[B.length-1],of=x=>Math.round(x*10),clear=ok.length>1&&rate(b,m)>0&&spread(m)>=.05,word=m==='got'?'picked up':'were interested';
+ $('#best').innerHTML=`<div class="ch"><p>Best time to call</p><div class="chips" role="group" aria-label="Judge by"><button data-b="got" aria-pressed="${m==='got'}" class="${m==='got'?'on':''}">Picked up</button><button data-b="keen" aria-pressed="${m==='keen'}" class="${m==='keen'?'on':''}">Interested</button></div></div>`+
+ (clear?`<h2>${hr(b.from)} to ${hr(b.to)}</h2><p>About ${of(rate(b,m))} out of 10 people ${word}. From ${hr(w.from)} to ${hr(w.to)} it was ${of(rate(w,m))} out of 10.</p>`:ok.length>1?`<h2>No clear winner yet</h2><p>All your calling hours look about the same.</p>`:'<h2>Not enough calls yet</h2><p>Pulse needs at least 10 calls in two different parts of the day.</p>')+
+ (H.length?`<div class="hrs">${H.map(h=>`<div class="${h.n<10?'few':''}" title="${h.n} calls"><span>${hr(h.from)}–${hr(h.to)}</span><div class="bar"><i style="width:${rate(h,m)*100}%"></i></div><b class="num">${Math.round(rate(h,m)*100)}%</b></div>`).join('')}</div>`:'')+
+ `<p style="margin-top:12px;font-size:13px">${m==='keen'?'Interested means follow up, meeting or accepted. ':''}Last 60 days.${H.some(h=>h.n<10)?' Faded hours have fewer than 10 calls.':''}${n>=30&&miss/n<.05?` ${miss?'Only '+miss:'None'} of ${n} calls ${miss===1?'is':'are'} saved as No answer. Save those too, or Pulse can’t tell when people pick up.`:''}</p>`;
+}
+
+function goal(){
+ const v=V(),g=S.goal(),d=t=>S.date(t),pc=n=>Math.round(n/v.target*100)+'%';
+ const head={done:'Target reached',over:'The target date has passed',on:'You are on track',behind:`Behind by about ${short(g.gap)}`}[g.state];
+ const last=g.log.length?g.log[g.log.length-1].at:0;
+ const text=g.state==='done'?`You reached ${short(v.target)}. Set the next target when you are ready.`:g.state==='over'?`You are ${short(v.target-g.mid)} short of ${short(v.target)}. Set a new date.`:`Climbing steadily to ${short(v.target)}, you would be at about ${short(g.plan)} today. You are at ${range(v.low,v.high,short)}.`;
+ $('#goal').classList.toggle('behind',g.state==='behind'||g.state==='over');
+ $('#gB').innerHTML=`<div class="ch"><div><h3>Your ${short(v.target)} goal</h3><p>By ${new Date(g.by).toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'})}</p></div><button class="btn" id="edit">Update valuation</button></div><h2>${head}</h2><p style="margin-top:6px">${text}</p><svg id="g" role="img" aria-label="${head}. ${text}"></svg><div class="gls">${[['Valuation now',range(v.low,v.high,S.inrFull)],['Progress',range(pc(v.low),pc(v.high),s=>s)],['Needed from here',g.state==='done'?'Nothing more':g.left>0?short(g.weekly)+' a week':'New date'],['Time left',g.left>0?g.left+(g.left===1?' day':' days'):'None']].map(r=>`<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div><p class="mut2" style="margin-top:14px;font-size:13px">${last?`You last updated your valuation on ${d(last)}.`:'You have not updated your valuation here yet.'} Update it whenever it changes, so this stays true.</p>`;
  draw();
 }
-$('#edit').onclick=()=>{const f=$('#form'),v=V();f.hidden=!f.hidden;['low','high','target','by'].forEach(k=>$('#v-'+k).value=v[k]);if(!f.hidden)$('#v-low').focus()};
-$('#vf').onsubmit=e=>{e.preventDefault();const n=k=>Math.round(+$('#v-'+k).value),a=n('low'),b=n('high');S.setSetting('valuation',{low:Math.min(a,b),high:Math.max(a,b),target:n('target'),by:$('#v-by').value});$('#form').hidden=true;Shell.toast('Valuation updated')};
-addEventListener('resize',draw);
+function draw(){
+ const el=$('#g');if(!el)return;const w=el.clientWidth;if(!w)return;
+ const v=V(),g=S.goal(),now=Date.now(),t0=g.start.at,t1=Math.max(g.by,now),top=Math.max(v.target,g.mid)*1.02,X=t=>24+(w-48)*Math.max(0,Math.min(1,(t-t0)/Math.max(1,t1-t0))),Y=n=>196-n/top*150,P=[[t0,g.start.mid],...g.log.map(x=>[x.at,x.mid]),[now,g.mid]],line=P.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(''),xn=X(now),right=xn>w-190;
+ el.innerHTML=`<defs><linearGradient id="gf" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6a58ff" stop-opacity=".55"/><stop offset="1" stop-color="#6a58ff" stop-opacity="0"/></linearGradient></defs><path d="M${X(t0)} ${Y(g.start.mid)}L${X(g.by)} ${Y(v.target)}V196H${X(t0)}Z" fill="url(#gf)"/><path d="M24 196H${w-24}" stroke="#fff" stroke-opacity=".25"/><path d="M${X(t0)} ${Y(g.start.mid)}L${X(g.by)} ${Y(v.target)}" stroke="#fff" stroke-opacity=".6" stroke-width="2.5" stroke-dasharray="7 7" fill="none"/><path d="${line}" stroke="#d4ff58" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>${g.state==='behind'?`<path d="M${xn} ${Y(g.plan)}V${Y(g.mid)}" stroke="#ffb38a" stroke-width="3"/><circle cx="${xn}" cy="${Y(g.plan)}" r="5" fill="#ffb38a"/>`:''}<circle cx="${xn}" cy="${Y(g.mid)}" r="9" fill="#d4ff58" stroke="#15132e" stroke-width="4"/><circle cx="${X(g.by)}" cy="${Y(v.target)}" r="7" fill="#fff"/><text x="${w-24}" y="${Math.max(16,Y(v.target)-16)}" text-anchor="end">${short(v.target)}</text><text x="24" y="219">${S.date(t0)}</text><text x="${w-24}" y="219" text-anchor="end">${S.date(g.by)} ${new Date(g.by).getFullYear()}</text>${xn>95&&xn<w-95?`<text x="${xn}" y="219" text-anchor="middle">Today</text>`:''}`;
+}
+
+/* the moving picture: ribbons as wide as each result, with dots running along them */
+let dirty=1,ptr=null,th=null;const cv=$('#cv'),C=cv.getContext('2d'),dots=[];
+for(let i=0;i<240;i++)dots.push({u:(i*.6180339)%1,l:Math.abs(Math.sin(i*127.1)*43758.5)%1,r:(i*.7548777)%1,s:.10+.07*((i*.56984)%1),x:0,y:0});
+function paint(){
+ const w=cv.clientWidth,h=cv.clientHeight,z=Math.min(2,devicePixelRatio||1),W=Math.round(w*z),H=Math.round(h*z);if(!w)return;if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}C.setTransform(z,0,0,z,0,0);C.clearRect(0,0,w,h);
+ const still=calm(),T=D.x.calls||1,want=R.map(r=>D.x.res[r[0]]/T),s=sel?R.findIndex(r=>r[0]===sel):-1;th=(th||want.map(()=>0)).map((v,i)=>still?want[i]:v+(want[i]-v)*.13);if(!D.x.calls&&Math.max(...th)<.004)return;
+ const rw=$('#res').offsetWidth,sm=w<560,x0=sm?w*.34:Math.min(w*.27,300),x1=w-(sm?12:20)-rw-4,K=h*.62;let y=h/2-K/2;
+ const L=th.map((v,i)=>{const q=v*K,r={y0:y+q/2,y1:h*(i+.5)/6,z0:q,z1:v<.002?0:Math.max(6,Math.min(h/6-22,q))};y+=q;return r}),P=(l,u)=>{const v=u*u*(3-2*u);return[x0+(x1-x0)*u,l.y0+(l.y1-l.y0)*v,l.z0+(l.z1-l.z0)*u]};
+ L.forEach((l,i)=>{if(th[i]<.002)return;C.beginPath();for(let k=0;k<=30;k++){const p=P(l,k/30);C[k?'lineTo':'moveTo'](p[0],p[1]-p[2]/2)}for(let k=30;k>=0;k--){const p=P(l,k/30);C.lineTo(p[0],p[1]+p[2]/2)}C.closePath();const G=C.createLinearGradient(x0,0,x1,0);G.addColorStop(0,'#6a58ff');G.addColorStop(1,R[i][2]);C.globalAlpha=s<0?.40:s===i?.62:.08;C.fillStyle=G;C.fill()});
+ const sumT=th.reduce((a,b)=>a+b,0);
+ dots.forEach(p=>{let a=0,k=0;while(k<5&&(a+=th[k])<=p.r*sumT)k++;if(th[k]<.002)return;if(!still)p.u=(p.u+p.s*.016)%1;const q=P(L[k],p.u),x=q[0],yy=q[1]+(p.l-.5)*q[2]*.82;if(ptr){const dx=x-ptr.x,dy=yy-ptr.y,d=Math.hypot(dx,dy);if(d<70){p.x+=dx/(d||1)*2.4;p.y+=dy/(d||1)*2.4}}p.x*=.9;p.y*=.9;C.globalAlpha=(s<0||s===k?.95:.12)*Math.min(1,p.u*8,(1-p.u)*8);C.fillStyle=p.u<.35?'#fff':'#d4ff58';C.beginPath();C.arc(x+p.x,yy+p.y,2.6,0,7);C.fill()});C.globalAlpha=1;
+}
+let seen=true,run=0;new IntersectionObserver(e=>{seen=e[e.length-1].isIntersecting}).observe(cv);
+function tick(){requestAnimationFrame(tick);if(!D||!seen||(calm()&&!dirty))return;dirty=0;paint()}
+cv.addEventListener('pointermove',e=>{const r=cv.getBoundingClientRect();ptr={x:e.clientX-r.left,y:e.clientY-r.top}});['pointerleave','pointercancel','pointerup'].forEach(n=>cv.addEventListener(n,()=>{ptr=null}));
+document.addEventListener('pointermove',e=>{const b=e.target.closest&&e.target.closest('.flb button,.k4 .card');if(b){const r=b.getBoundingClientRect();b.style.setProperty('--x',e.clientX-r.left+'px');b.style.setProperty('--y',e.clientY-r.top+'px')}});
+
+function render(){
+ load();document.querySelectorAll('#tabs button').forEach(b=>{const on=(b.dataset.t==='all')===all;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+ $('#nav').hidden=all;if(!all){$('#wk').textContent=`${S.date(D.start)} to ${S.date(add(D.start,6))}`;$('[data-w="-1"]').disabled=!back;$('[data-w="1"]').disabled=D.start<=(S.state.settings.statsFrom||0)}
+ flow();kpis();days();best();goal();if(!run){run=1;tick()}
+}
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b){all=b.dataset.t==='all';day=null;render()}};
+$('#nav').onclick=e=>{const b=e.target.closest('[data-w]');if(b){back=Math.max(0,back+ +b.dataset.w);day=null;render()}};
+$('#res').onclick=e=>{const b=e.target.closest('[data-r]');if(b){sel=sel===b.dataset.r?null:b.dataset.r;day=null;flow();days()}};
+$('#days').onclick=e=>{const b=e.target.closest('[data-d]');if(b){day=day===+b.dataset.d?null:+b.dataset.d;days()}};
+$('#best').onclick=e=>{const b=e.target.closest('[data-b]');if(b){by=b.dataset.b;best();$(`[data-b="${by}"]`).focus()}};
+$('#gB').onclick=e=>{if(!e.target.closest('#edit'))return;const f=$('#vf'),v=V();f.hidden=!f.hidden;['low','high','target','by'].forEach(k=>$('#v-'+k).value=v[k]);if(!f.hidden)$('#v-low').focus()};
+$('#vf').onsubmit=e=>{e.preventDefault();const n=k=>Math.round(+$('#v-'+k).value),a=n('low'),b=n('high');S.setSetting('valuation',{low:Math.min(a,b),high:Math.max(a,b),target:n('target'),by:$('#v-by').value});$('#vf').hidden=true;Shell.toast('Valuation updated')};
+addEventListener('resize',()=>{draw();dirty=1});
 Shell.init({page:'analytics',render});
 })();
 </script>

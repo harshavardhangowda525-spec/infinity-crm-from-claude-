@@ -18,7 +18,7 @@ A day-to-day CRM for Infinity Web & Apps. It's built on the Pulse Bento design a
 - **Clients** (`clients.html`)
   - Status filters (Follow up also filters by call or message, and by date), search, one-tap status changes
   - Import leads from Excel, CSV, JSON or a pasted list; CSV export
-- **Analytics** (`analytics.html`): company valuation against its target, and calls and status changes counted from `settings.statsFrom`
+- **Analytics** (`analytics.html`): where the calls went (moving flow by result), up or down against the same days of the week before, best time to call, and the valuation goal against a steady climb. Counted from `settings.statsFrom`; past valuations are kept in `settings.valuation.log`
 - **Jarvis** (`jarvis.html`)
   - Link and number
   - Permissions and rules (quiet hours, approval limit)
