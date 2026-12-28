@@ -60,23 +60,6 @@
     {
       "source": "/sw.js",
       "headers": [
-    {
-      "source": "/(book|deal)",
-      "headers": [
-        {
-          "key": "Referrer-Policy",
-          "value": "no-referrer"
-        },
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex"
-        },
-        {
-          "key": "X-Frame-Options",
-          "value": "SAMEORIGIN"
-        }
-      ]
-    },
         {
           "key": "Cache-Control",
           "value": "no-cache"
