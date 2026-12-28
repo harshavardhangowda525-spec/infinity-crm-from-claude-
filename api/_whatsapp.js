@@ -40,7 +40,7 @@ module.exports = handler({ auth: 'user' }, async (req, res) => {
       await putRow(4, w); await W.templates(w, true);
     } else if (b.a === 'check' && live) { await W.templates(w, true); await patchRow(4, { error: null }); }
     else if (b.a === 'send' && live) {
-      const d = await W.flush(t('id')); if (!d) return send(res, 409, { error: 'This message can’t go out right now' });
+      const d = await W.flush(t('id')); if (!d || !d.sent.length) return send(res, 409, { error: 'This message can’t go out right now' });
       send(res, d.sent[0].ok ? 200 : 502, d.sent[0].ok ? { ok: true } : { error: d.sent[0].err }); return later(d);
     } else if (b.a === 'reply' && live) {
       const text = t('text').slice(0, 4000), T = (await load()).state.replies.filter(x => !x.out), r = b.key ? T.filter(x => (x.clientId || x.from) === b.key).pop() : T.find(x => x.id === b.id);

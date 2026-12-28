@@ -44,21 +44,25 @@ async function templates(w, create) {
 const approved = w => w && w.token && w.tpl ? Object.keys(Store.TEMPLATES).filter(k => w.tpl[Store.TEMPLATES[k].tpl] === 'APPROVED') : [];
 const WHY = { 131026: 'This number is not on WhatsApp', 131047: 'More than 24 hours since their last message', 131049: 'WhatsApp held this one back to protect the client from too many messages', 131050: 'This client blocked promotional messages', 132001: 'Meta has not approved this wording yet', 131042: 'Add a payment method in Meta', 131056: 'Too many messages to this number', 133005: 'This number already has a WhatsApp PIN. Type it in the PIN box and connect again', 133006: 'Verify this number with the SMS code in Meta first', 133016: 'Too many tries. Wait 3 days, then connect again' };
 
-/* Sends what is due. Each message is claimed in the database first, so it can never go out twice. id: just that one. */
+/* not sent for sure, and worth another try by itself later: too fast, WhatsApp busy, held back, no payment method, access ended */
+const H = 36e5, AGAIN = { 4: H / 4, 80007: H / 4, 130429: H / 4, 131000: H / 2, 131016: H / 2, 131056: H / 4, 131049: 24 * H, 131042: 6 * H, 190: H / 4, 132001: 6 * H };
+/* Sends what is due, with nobody pressing anything. Each message is claimed in the database first, so it can never go out twice. id: just that one.
+   Within 24 hours of the client's last message it goes as normal text, otherwise with the wording Meta approved. */
 async function flush(id) {
-  const w = await getRow(4), kinds = approved(w);
-  if (!kinds.length) return null;
-  const c = await mutate(S => (S.state.settings.auto.mode === 'auto' ? S.srv.claim(id, kinds) : []), true);
-  if (!c.result.length) return null;
+  const w = await getRow(4); if (!w || !w.token || (w.error === 'token' && !id)) return null;
+  const kinds = approved(w), c = await mutate(S => { if (S.state.settings.auto.mode !== 'auto') return []; if (!id) S.srv.takeOver(); return S.srv.claim(id, kinds); }, true);
+  if (!c.result.length) return c.same ? null : Object.assign(c, { sent: [] });
   const token = open(w.token), out = [];
+  const post = (m, x) => graph(token, w.phoneId + '/messages', Object.assign({ messaging_product: 'whatsapp', to: m.to }, x));
+  const words = m => post(m, { type: 'template', template: { name: Store.TEMPLATES[m.kind].tpl, language: { code: LANG }, components: [{ type: 'body', parameters: m.vars.map(text => ({ type: 'text', text: String(text).slice(0, 900) })) }] } });
   for (const m of c.result) {
     try {
-      const j = await graph(token, w.phoneId + '/messages', { messaging_product: 'whatsapp', to: m.to, type: 'template', template: { name: Store.TEMPLATES[m.kind].tpl, language: { code: LANG }, components: [{ type: 'body', parameters: m.vars.map(text => ({ type: 'text', text: String(text).slice(0, 900) })) }] } });
+      const j = m.text ? await post(m, { type: 'text', text: { body: m.text } }).catch(e => { if (e.code !== 131047 || !m.ok) throw e; return words(m); }) : await words(m);
       out.push({ id: m.id, ok: true, wa: j.messages[0].id });
     } catch (e) {
       console.error('whatsapp send:', e.code || '', e.message);
-      out.push({ id: m.id, ok: false, err: e.meta ? WHY[e.code] || e.message : 'Pulse could not confirm this one. Check before you send it again.' });
-      if (e.code === 190) { await patchRow(4, { error: 'token' }); c.result.slice(out.length).forEach(x => out.push({ id: x.id, ok: false, err: 'WhatsApp access has ended. Connect again.' })); break; }
+      out.push({ id: m.id, ok: false, err: e.meta ? WHY[e.code] || e.message : 'Pulse could not confirm this one. Check before you send it again.', again: id ? 0 : e.meta && AGAIN[e.code] });
+      if (e.code === 190) { await patchRow(4, { error: 'token' }); c.result.slice(out.length).forEach(x => out.push({ id: x.id, ok: false, err: 'WhatsApp access has ended. Connect again.', again: H / 4 })); break; }
     }
   }
   const d = await mutate(S => S.srv.settle(out));

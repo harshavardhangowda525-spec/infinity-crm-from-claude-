@@ -89,7 +89,7 @@ New, Not contacted, Contacted, Accepted, Rejected, Follow up. Only Follow up cli
 
 ## Follow-up messages
 
-A follow-up is a call or a WhatsApp message (`kindOf` in `assets/store.js`). A message starts a series: up to 3 messages, then a call. Wording and days are on the Automations page. A reply stops the series and puts the client on today's call list; STOP ends all messages. With official WhatsApp connected, a message that is due goes out right after the change is saved (`api/op.js`), or at the next 15-minute run. With one-tap sending Pulse cannot see replies, so use "They replied" on the Messages page.
+A follow-up is a call or a WhatsApp message (`kindOf` in `assets/store.js`). A message starts a series: up to 3 messages, then a call. Wording and days are on the Automations page. A reply stops the series and puts the client on today's call list; STOP ends all messages. With official WhatsApp connected, a message that is due goes out right after the change is saved (`api/op.js`), or at the next 15-minute run. Nobody has to press anything: within 24 hours of the client's last message it goes as normal text, otherwise with the approved wording. If it surely did not go out (no payment method, WhatsApp busy, access ended), Pulse tries again by itself up to 5 times. Pulse also takes over WhatsApp follow-ups that Jarvis left for more than a day. With one-tap sending Pulse cannot see replies, so use "They replied" on the Messages page.
 
 ## WhatsApp through Kapso
 

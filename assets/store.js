@@ -636,12 +636,23 @@
     claim(id, kinds) {
       const now = Date.now(); sweep();
       S.msgs.forEach(m => { if (m.state === 'sending' && now - m.claimed > 10 * 6e4) { m.state = 'failed'; m.doneAt = now; m.err = 'Pulse could not confirm this one. Check before you send it again.'; } });
-      const L = S.msgs.filter(m => id ? m.id === id && ['ready', 'failed'].includes(m.state) : m.state === 'ready' && m.at <= now && !TEMPLATES[m.kind].ask && awake(now)).filter(m => kinds.includes(m.kind) && canMsg(client(m.clientId))).slice(0, 25);
-      L.forEach(m => { m.state = 'sending'; m.claimed = now; }); return L.map(m => ({ id: m.id, kind: m.kind, vars: m.vars, to: dial(client(m.clientId).phone) }));
+      /* WhatsApp allows normal text for 24 hours after someone's last message; after that only approved wording. A little is kept spare. */
+      const heard = new Map(); S.replies.forEach(r => { if (!r.out) heard.set(r.from, Math.max(heard.get(r.from) || 0, r.at)); });
+      const to = m => dial(client(m.clientId).phone), text = m => now - (heard.get(to(m)) || 0) < 23.5 * HOUR;
+      const L = S.msgs.filter(m => id ? m.id === id && ['ready', 'failed'].includes(m.state) : m.state === 'ready' && m.at <= now && !(m.hold > now) && !TEMPLATES[m.kind].ask && awake(now)).filter(m => canMsg(client(m.clientId)) && (kinds.includes(m.kind) || text(m))).slice(0, 25);
+      L.forEach(m => { m.state = 'sending'; m.claimed = now; }); return L.map(m => ({ id: m.id, kind: m.kind, vars: m.vars, to: to(m), text: text(m) ? msgText(m) : '', ok: kinds.includes(m.kind) }));
     },
     /* messages waiting for your tap that you haven't been told about */
     tell() { const now = Date.now(); sweep(); const L = awake(now) ? S.msgs.filter(m => m.state === 'ready' && !m.told && m.at <= now && ['day', 'soon', 'follow'].includes(m.kind)) : []; L.forEach(m => { m.told = 1; }); return L.map(m => ({ name: client(m.clientId).name, what: TEMPLATES[m.kind].n })); },
-    settle(R) { R.forEach(r => { const m = S.msgs.find(m => m.id === r.id); if (!m || m.state !== 'sending') return; if (r.ok) { m.wa = r.wa; sentMsg(m, 'auto'); } else { m.state = 'failed'; m.doneAt = Date.now(); m.err = r.err; } }); emit(); },
+    settle(R) { R.forEach(r => { const m = S.msgs.find(m => m.id === r.id); if (!m || m.state !== 'sending') return; if (r.ok) { m.wa = r.wa; sentMsg(m, 'auto'); } else { m.err = r.err;
+      /* surely not sent, and it may work later: Pulse tries again by itself, up to 5 times */
+      if (r.again && (m.tries || 0) < 5) { m.state = 'ready'; m.hold = Date.now() + r.again; m.tries = (m.tries || 0) + 1; } else { m.state = 'failed'; m.doneAt = Date.now(); } } }); emit(); },
+    /* follow-up messages nobody sent are Pulse's to send: those Jarvis left for a day, and those that failed before Pulse could try again by itself */
+    takeOver() {
+      const now = Date.now(), late = S.followups.filter(f => !f.done && f.owner === 'jarvis' && f.channel === 'WhatsApp' && now - f.due > DAY && canMsg(client(f.clientId)) && !off(f, client(f.clientId))).map(f => f.id);
+      S.msgs.forEach(m => { if (m.state === 'failed' && m.kind === 'follow' && !m.tries && /^(Add a payment method in Meta|WhatsApp access has ended)/.test(m.err || '')) { m.state = 'ready'; m.tries = 1; delete m.doneAt; } });
+      if (late.length) { setKind(late, 'msg'); did(`Took over ${late.length} follow-up ${late.length === 1 ? 'message' : 'messages'} from Jarvis`, 'They were more than a day late'); } return late.length;
+    },
     bounced(wa, err) { const m = S.msgs.find(m => m.wa === wa); if (!m || m.state === 'failed') return false; m.state = 'failed'; m.err = err; emit(); return true; },
     incoming(x) {
       if (S.replies.some(r => r.id === x.id) || S.hide.includes(x.from)) return null;
