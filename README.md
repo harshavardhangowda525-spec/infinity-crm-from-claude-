@@ -54,6 +54,7 @@ Switches are on the Automations page (`settings.auto`). They run on Cloudflare, 
 
 - `api/tick.js` runs every 15 minutes from 9:00 to 21:00 and at 2:00 (India time), set in `wrangler.jsonc` under `triggers`. It has no address, so nobody else can start it.
 - **Messages:** `sweep()` in `assets/store.js` keeps the list of waiting WhatsApp messages. With one tap, the owner sends them from their own WhatsApp. With official WhatsApp (`api/_wa.js`), Pulse sends them. The missed-call message is never sent without a tap.
+- **Personal messages:** `api/_write.js` writes the line of a follow-up message with Cloudflare Workers AI (binding `AI`), from the owner's private note (`followup.memo`), calls, chats and quotes. A text with a number, link or offer that is not in those facts is not used. After 4 failed tries, or with nothing known, the standard line goes out. The owner can see and change it first (`/api/draft`, and Change on the Messages page).
 - **Webhook:** Meta sends replies to `api/wa-hook.js`. Every call is checked against the app secret.
 - **Website form:** posts to `/api/lead?k=<site key>`, at most 30 an hour.
 - **Quotes:** `/deal?t=<token>` and the PDF at `/api/quote?t=<token>` are open to anyone who has the link.

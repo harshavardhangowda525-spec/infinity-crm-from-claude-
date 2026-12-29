@@ -9,6 +9,7 @@ import bold from '../api/_fonts/Inter_700Bold.ttf';
 import places from '../api/_places.json.gz';
 import files from '../api/_files.js';
 import db from '../api/_db.js';
+import write from '../api/_write.js';
 import small from '../api/[name].js';
 import jarvis from '../api/jarvis/[name].js';
 import op from '../api/op.js';
@@ -34,7 +35,7 @@ function answer(fn, req, keep) {
   });
 }
 export class PulseServer extends DurableObject {
-  constructor(ctx, env) { super(ctx, env); db.use(env.DB); }
+  constructor(ctx, env) { super(ctx, env); db.use(env.DB); write.use(env.AI); }
   async fetch(request) {
     const url = new URL(request.url), name = url.pathname.split('/')[2], m = request.method;
     if (name === 'wa-hook') return Object.hasOwn(hook, m) ? hook[m](request) : new Response('', { status: 405 });

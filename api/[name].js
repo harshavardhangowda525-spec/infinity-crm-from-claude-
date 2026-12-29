@@ -1,5 +1,5 @@
-/* The small endpoints: /api/login, /api/logout, /api/push, /api/backup, /api/whatsapp for the owner; /api/book, /api/deal, /api/work are public; /api/file and /api/places are the owner's */
-const R = { login: require('./_login'), logout: require('./_logout'), push: require('./_push-api'), backup: require('./_backup-api'), whatsapp: require('./_whatsapp'), book: require('./_book'), deal: require('./_deal'), file: require('./_file').api, places: require('./_places-api'), work: require('./_work') };
+/* The small endpoints: /api/login, /api/logout, /api/push, /api/backup, /api/whatsapp, /api/draft for the owner; /api/book, /api/deal, /api/work are public; /api/file and /api/places are the owner's */
+const R = { login: require('./_login'), logout: require('./_logout'), push: require('./_push-api'), backup: require('./_backup-api'), whatsapp: require('./_whatsapp'), book: require('./_book'), deal: require('./_deal'), file: require('./_file').api, places: require('./_places-api'), work: require('./_work'), draft: require('./_draft') };
 const { send } = require('./_lib');
 module.exports = (req, res) => {
   const n = new URL(req.url, 'http://x').pathname.split('/')[2];

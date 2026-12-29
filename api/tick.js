@@ -5,6 +5,7 @@ const { later } = require('./_google');
 const { notify } = require('./_push');
 const W = require('./_wa');
 const B = require('./_backup');
+const D = require('./_write');
 const n = (x, a, b) => `${x} ${x === 1 ? a : b || a + 's'}`;
 module.exports = async (req, res) => {
   const step = async (name, f) => { try { await f(); } catch (e) { console.error('tick', name + ':', e); } };
@@ -17,6 +18,7 @@ module.exports = async (req, res) => {
       const P = require('./_places'), r = await mutate(S => P.refill(S, 100, day), true);
       if (r.result) await notify({ title: `${r.result} new leads added`, body: 'Pulse refilled your call list.', url: '/call', tag: 'leads' }); });
     await step('paid', async () => { await require('./_razorpay').check(); });
+    await step('write', async () => { const r = await D.pending(); if (r) changed = r; });
     await step('send', async () => { const r = await W.flush(); if (r) changed = r; });
     await step('tell', async () => {
       const w = W.approved(await getRow(4)), r = await mutate(S => (S.state.settings.auto.mode === 'auto' && w.length ? [] : S.srv.tell()), true);

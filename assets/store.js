@@ -76,6 +76,7 @@
         leads: true, projects: true, quotes: true, weekly: true, backup: true,
         series: true, seriesDays: [3, 7],      // days before message 2 and message 3
         lines: ['We are checking in about your website.', 'Would you like to see some websites we made for businesses like yours?', 'Is this still something you want to do? If now is not a good time, just tell us.'],
+        write: true,                    // Pulse writes the follow-up line itself, from your note and past chats
         mode: 'tap', siteKey: ''        // mode: 'tap' = you press send in your own WhatsApp, 'auto' = official WhatsApp sends
       }
     };
@@ -199,7 +200,7 @@
   function plan(c, o, by) {
     openFus(c.id).forEach(f => closeFu(f, 'Replaced by a new date'));
     const meet = c.status === 'meeting';
-    if (+o.due) addFollowup({ clientId: c.id, id: o.fid, due: +o.due, channel: meet ? 'Meeting' : o.channel === 'Meeting' ? 'Call' : o.channel || 'Call', owner: meet ? 'me' : o.owner, send: !meet && o.send, note: o.note || '', by }, true);
+    if (+o.due) addFollowup({ clientId: c.id, id: o.fid, due: +o.due, channel: meet ? 'Meeting' : o.channel === 'Meeting' ? 'Call' : o.channel || 'Call', owner: meet ? 'me' : o.owner, send: !meet && o.send, note: o.note || '', memo: o.memo, ai: o.ai, by }, true);
   }
   /* The result of a call: 'noanswer' or a status. Always counts as one call. o: { due, day, token } */
   function logCall(id, result, o = {}) {
@@ -284,13 +285,17 @@
   function setKind(ids, kind) {
     const L = [].concat(ids).map(id => S.followups.find(f => f.id === id)).filter(f => f && !f.done && f.channel !== 'Meeting'); let n = 0;
     L.forEach(f => {
-      if (kind === 'msg') { if (!canMsg(client(f.clientId)) || (f.owner === 'me' && f.channel === 'WhatsApp' && f.send)) return; f.owner = 'me'; f.channel = 'WhatsApp'; f.send = 1; f.memo = f.note; f.note = ''; f.step = 1; S.msgs = S.msgs.filter(m => m.id !== 'fol_' + f.id || m.state === 'sent'); }
+      if (kind === 'msg') { if (!canMsg(client(f.clientId)) || (f.owner === 'me' && f.channel === 'WhatsApp' && f.send)) return; f.owner = 'me'; f.channel = 'WhatsApp'; f.send = 1; f.memo = f.note; f.note = ''; f.step = 1; rewrite(f); S.msgs = S.msgs.filter(m => m.id !== 'fol_' + f.id || m.state === 'sent'); }
       else toCall(f);
       n++;
     });
     emit(); return { ok: true, n };
   }
-  function toCall(f) { f.owner = 'me'; f.channel = 'Call'; f.note = f.memo || (f.send ? '' : f.note); delete f.send; delete f.memo; delete f.step; }
+  function toCall(f) { f.owner = 'me'; f.channel = 'Call'; f.note = f.memo || (f.send ? '' : f.note); delete f.send; delete f.memo; delete f.step; rewrite(f); }
+  /* f.memo: your private note. f.note: the line the client reads. f.ai: 'done' written by Pulse, 'own' by you, 'std' the standard line */
+  function rewrite(f) { delete f.ai; delete f.aiTry; delete f.aiAt; }
+  const unwritten = f => !!f && !f.done && !!f.send && !f.note && f.ai !== 'std' && !!S.settings.auto.write;
+  const waiting = m => m.kind === 'follow' && m.state !== 'sent' && unwritten(S.followups.find(f => f.id === m.ref));
   const lateCalls = day => S.followups.filter(f => { if (f.done || kindOf(f) !== 'call' || f.due >= day) return false; const c = client(f.clientId); return c && !closed(c.status); });
   function spread(o = {}) {
     const day = dayStart(o), per = Math.max(1, S.settings.auto.perDay | 0), late = lateCalls(day).sort((a, b) => b.due - a.due), load = {}, moves = [];
@@ -389,7 +394,7 @@
   function nextStep(f, o) {
     const A = S.settings.auto, c = client(f.clientId), step = f.step || 1; if (!A.series || closed(c.status) || c.status === 'meeting' || openFus(c.id).length) return;
     const more = step < A.lines.length, days = more ? A.seriesDays[step - 1] || 3 : 2;
-    const n = addFollowup({ id: f.id + 'n', clientId: c.id, due: workday(dayStart(o) + days * DAY + 11 * HOUR), channel: more ? 'WhatsApp' : 'Call', send: more, owner: 'me', note: more ? '' : `No reply to ${step} messages` }, true);
+    const n = addFollowup({ id: f.id + 'n', clientId: c.id, due: workday(dayStart(o) + days * DAY + 11 * HOUR), channel: more ? 'WhatsApp' : 'Call', send: more, owner: 'me', memo: f.memo, note: more ? '' : [`No reply to ${step} messages`, f.memo].filter(Boolean).join('. ') }, true);
     if (n && more) n.step = step + 1;
   }
   /* the client answered: no more automatic messages, and you call them today */
@@ -414,6 +419,25 @@
     if (f && f.done && !closed((client(f.clientId) || {}).status)) { f.done = false; f.doneAt = f.doneBy = null; f.outcome = ''; S.followups = S.followups.filter(x => x.id !== f.id + 'n' || x.done); }
     emit(); }
   function msgStop(id) { sweep(); const m = S.msgs.find(m => m.id === id); if (!m || !['ready', 'failed'].includes(m.state)) return; m.state = 'stopped'; m.doneAt = Date.now(); if (m.kind === 'follow') { const f = S.followups.find(f => f.id === m.ref); if (f && !f.done) toCall(f); } emit(); }
+  /* your own words for a follow-up message; empty: Pulse writes it again */
+  function msgEdit(id, text) { sweep(); const m = S.msgs.find(m => m.id === id), f = m && m.kind === 'follow' && ['ready', 'failed'].includes(m.state) && S.followups.find(f => f.id === m.ref); if (!f || f.done) return { ok: false }; f.send = 1; rewrite(f); f.note = one(text).slice(0, 420); if (f.note) f.ai = 'own'; emit(); return { ok: true }; }
+  /* what is known about a client, for writing a message. No phone number, email or value. '' when there was no contact yet and no note. */
+  function facts(c, f) {
+    const L = [], day = t => new Date(t).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }), add = (at, x) => { x = one(x).slice(0, 300); if (x && !L.some(l => l[1] === x && sameDay(l[0], at))) L.push([at, x]); };
+    S.activity.forEach(a => { if (a.clientId !== c.id) return;
+      if (a.type === 'call') { const k = String(a.text).replace(/^Called: |\.$/g, ''); add(a.at, k === 'no answer' ? 'we called, no answer' : `phone call, we spoke to them. Result: ${k}`); }
+      else if (a.type === 'note' && /^Note: /.test(a.text)) add(a.at, 'owner’s private note after a call: ' + a.text.slice(6)); });
+    S.followups.forEach(x => { if (x.clientId === c.id && x.id !== f.id && x.owner === 'me') { const n = x.memo || (x.send ? '' : x.note); if (n && n !== f.memo) add(x.createdAt, 'owner’s private note: ' + n); if (x.done && !x.closed && x.channel === 'Meeting') add(x.due, 'we had a meeting'); } });
+    S.replies.forEach(r => { if (r.clientId === c.id) add(r.at, (r.out ? 'we wrote on WhatsApp: ' : 'they wrote on WhatsApp: ') + r.text); });
+    S.msgs.forEach(m => { if (m.clientId === c.id && m.state === 'sent') add(m.doneAt, 'we wrote on WhatsApp: ' + msgText(m).replace(/ Reply here, or tell us.*$/, '')); });
+    S.quotes.forEach(q => { if (q.clientId === c.id) add(q.sent || q.at, `quote ${q.sent ? 'sent' : 'made, not sent yet'}: ${q.service}, total ${inrFull(q.price)}`); });
+    const old = String(c.notes || '').split('\n').filter(l => !/^\s*(area|rating|reviews?|type|google maps.*|address|has a website|no website listed)\s*(:|$)/i.test(l)).join(' '), memo = one(f.memo);
+    if (!L.length && !one(old) && !memo) return '';
+    L.sort((a, b) => a[0] - b[0]);
+    return [`Client: ${one(c.name)}${c.contact ? ` (contact: ${one(c.contact)})` : ''}. Business type: ${one(c.category)}. Wants: ${one(c.service)}.`,
+      one(old) && 'Older private note: ' + one(old).slice(0, 400), L.length ? 'What happened, oldest first:\n' + L.slice(-14).map(l => `- ${day(l[0])}: ${l[1]}`).join('\n') : 'What happened: nothing is written down.',
+      `Sent on: ${day(Math.max(f.due || 0, Date.now()))}`, (f.step || 1) > 1 && `This is message ${f.step}. They did not answer the earlier ones, so write something new and shorter.`, memo ? 'Private note for this follow-up: ' + memo : 'There is no private note for this follow-up. Check in about what you last talked about.'].filter(Boolean).join('\n');
+  }
   function noMessages(id, on) { const c = client(id); if (!c) return; if (on) { openFus(id).filter(f => kindOf(f) === 'msg').forEach(toCall); c.noMsg = 1; } else delete c.noMsg; emit(); }
   function replyRead(id) { const r = S.replies.find(r => r.id === id); if (r) { r.done = 1; emit(); } }
   /* the newest 400 messages with clients and 100 with other numbers are kept */
@@ -604,6 +628,15 @@
   const join2 = (a, b) => [a, b].filter(Boolean).join('. ');
   const dealProject = q => S.projects.filter(p => p.clientId === q.clientId && p.stage < 4).sort((a, b) => b.at - a.at)[0] || null;
   const srv = {
+    /* follow-up lines to write now: { id, facts }. Without any facts, or when it failed 4 times, the standard line goes out. */
+    toWrite(id, on) {
+      sweep(); const now = Date.now(), m = id && S.msgs.find(m => m.id === id), out = [];
+      S.followups.filter(f => unwritten(f) && (id ? m && f.id === m.ref : !(f.aiAt > now))).sort((a, b) => a.due - b.due).forEach(f => {
+        const c = client(f.clientId), x = on && canMsg(c) ? facts(c, f) : ''; if (!x) f.ai = 'std'; else if (out.length < 8) out.push({ id: f.id, facts: x }); });
+      sweep(); return out;
+    },
+    written(R) { R.forEach(r => { const f = S.followups.find(f => f.id === r.id); if (!unwritten(f)) return; if (r.text) { f.note = r.text; f.ai = 'done'; delete f.aiTry; delete f.aiAt; } else { f.aiTry = (f.aiTry || 0) + 1; f.aiAt = Date.now() + 10 * 6e4; if (f.aiTry >= 4) f.ai = 'std'; } }); emit(); },
+    facts(id, memo, due) { const c = client(id); return c ? facts(c, { memo, due }) : null; },
     /* once a day: yesterday's missed call-backs move to free days */
     tick() { const d = new Date(), k = d.toDateString(); sweep(); if (S.settings.auto.spread && d.getHours() >= OPEN_H && S.tickDay !== k && lateCalls(d.setHours(0, 0, 0, 0)).length) { S.tickDay = k; spread(); } },
     did, sweep, awake,
@@ -657,11 +690,11 @@
       /* WhatsApp allows normal text for 24 hours after someone's last message; after that only approved wording. A little is kept spare. */
       const heard = new Map(); S.replies.forEach(r => { if (!r.out) heard.set(r.from, Math.max(heard.get(r.from) || 0, r.at)); });
       const to = m => dial(client(m.clientId).phone), text = m => now - (heard.get(to(m)) || 0) < 23.5 * HOUR;
-      const L = S.msgs.filter(m => id ? m.id === id && ['ready', 'failed'].includes(m.state) : m.state === 'ready' && m.at <= now && !(m.hold > now) && !TEMPLATES[m.kind].ask && awake(now)).filter(m => canMsg(client(m.clientId)) && (kinds.includes(m.kind) || text(m))).slice(0, 25);
+      const L = S.msgs.filter(m => id ? m.id === id && ['ready', 'failed'].includes(m.state) : m.state === 'ready' && m.at <= now && !(m.hold > now) && !TEMPLATES[m.kind].ask && awake(now)).filter(m => !waiting(m)).filter(m => canMsg(client(m.clientId)) && (kinds.includes(m.kind) || text(m))).slice(0, 25);
       L.forEach(m => { m.state = 'sending'; m.claimed = now; }); return L.map(m => ({ id: m.id, kind: m.kind, vars: m.vars, to: to(m), text: text(m) ? msgText(m) : '', ok: kinds.includes(m.kind) }));
     },
     /* messages waiting for your tap that you haven't been told about */
-    tell() { const now = Date.now(); sweep(); const L = awake(now) ? S.msgs.filter(m => m.state === 'ready' && !m.told && m.at <= now && ['day', 'soon', 'follow'].includes(m.kind)) : []; L.forEach(m => { m.told = 1; }); return L.map(m => ({ name: client(m.clientId).name, what: TEMPLATES[m.kind].n })); },
+    tell() { const now = Date.now(); sweep(); const L = awake(now) ? S.msgs.filter(m => m.state === 'ready' && !m.told && m.at <= now && !waiting(m) && ['day', 'soon', 'follow'].includes(m.kind)) : []; L.forEach(m => { m.told = 1; }); return L.map(m => ({ name: client(m.clientId).name, what: TEMPLATES[m.kind].n })); },
     settle(R) { R.forEach(r => { const m = S.msgs.find(m => m.id === r.id); if (!m || m.state !== 'sending') return; if (r.ok) { m.wa = r.wa; sentMsg(m, 'auto'); } else { m.err = r.err;
       /* surely not sent, and it may work later: Pulse tries again by itself, up to 5 times */
       if (r.again && (m.tries || 0) < 5) { m.state = 'ready'; m.hold = Date.now() + r.again; m.tries = (m.tries || 0) + 1; } else { m.state = 'failed'; m.doneAt = Date.now(); } } }); emit(); },
@@ -769,7 +802,7 @@
     if (moved) due = respectQuiet(due);
     const f = { id: d.id || uid('f'), clientId: d.clientId, due, channel: d.channel || 'Call', owner, note: d.note || '', done: false, doneAt: null, outcome: '', doneBy: null, createdAt: Date.now() };
     if (+d.mins > 0 && f.channel === 'Meeting') f.mins = Math.min(480, +d.mins);
-    if (d.send && owner === 'me' && f.channel === 'WhatsApp') f.send = 1;   // Pulse writes this one; the note is what it says
+    if (d.send && owner === 'me' && f.channel === 'WhatsApp') { f.send = 1; if (one(d.memo)) f.memo = one(d.memo).slice(0, 300); f.note = one(f.note).slice(0, 420); if (f.note) f.ai = d.ai === 'done' ? 'done' : 'own'; }   // the note is what the client reads; memo is private
     if (d.swap) openFus(c.id).filter(x => (x.channel === 'Meeting') === (f.channel === 'Meeting')).forEach(x => closeFu(x, 'Replaced by a new date'));
     S.followups.push(f);
     log(d.clientId, d.by || 'me', 'followup', `${f.channel} planned for ${when(due)}${owner === 'jarvis' ? ', assigned to Jarvis' : ''}${moved ? ' (moved out of quiet hours)' : ''}.`);
@@ -957,7 +990,7 @@
 
   /* ---------- operations: the only way state changes. Same code runs in the browser and on the server. ---------- */
   const OPS = { logCall, undoLast, countCalls, adoptFollowups, addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset, importClients,
-    setKind, theyReplied, spread, undoSpread, dropLead, tryAgain, queueMsg, msgSent, msgBack, msgStop, noMessages, replyRead, jarvisOff, addProject, updateProject, addPayment, removePayment, deleteProject, saveQuote, callResult, replyStep, hideNumber, addLeads, leadArea, dropLeads, dealOk, haveInfo };
+    setKind, theyReplied, spread, undoSpread, dropLead, tryAgain, queueMsg, msgSent, msgBack, msgStop, msgEdit, noMessages, replyRead, jarvisOff, addProject, updateProject, addPayment, removePayment, deleteProject, saveQuote, callResult, replyStep, hideNumber, addLeads, leadArea, dropLeads, dealOk, haveInfo };
   function applyOp(nm, args) {
     if (!Object.prototype.hasOwnProperty.call(OPS, nm)) throw new Error('Unknown operation ' + nm);
     return OPS[nm].apply(null, Array.isArray(args) ? args : []);
@@ -967,7 +1000,7 @@
     STATUSES, ORDER, LISTS, closed, spoke, texts, dated, dupFinder, dial, strays, callQueue, callsToday, DAY, HOUR, esc, inr, inrFull, time, date, when, rel, sameDay, name,
     get state() { return S; }, on: f => (subs.add(f), () => subs.delete(f)),
     client, clients, followups, nextFollowup, activity, alerts, stats,
-    kindOf, line, dateIn, TEMPLATES, STAGES, PLANS, SITE, RESULTS, retryTime, workday, threads, suggest, slots, deal, advance, lastQuote, off, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, span, hours, goal, monday, bestTime, today, ampm, srv,
+    BRAND, unwritten, waiting, kindOf, line, dateIn, TEMPLATES, STAGES, PLANS, SITE, RESULTS, retryTime, workday, threads, suggest, slots, deal, advance, lastQuote, off, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, span, hours, goal, monday, bestTime, today, ampm, srv,
     jarvis: { queue: jarvisQueue }, exportAll, blank,
     applyOp, OPS: Object.keys(OPS),
     _set(state) { S = state; normalize(); },
