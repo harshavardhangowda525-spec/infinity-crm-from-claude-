@@ -7,7 +7,6 @@
   "workers_dev": true,
   "preview_urls": false,
   "assets": { "directory": ".", "binding": "ASSETS", "run_worker_first": true, "html_handling": "auto-trailing-slash" },
-  "rules": [{ "type": "Data", "globs": ["**/*.ttf", "**/*.gz"], "fallthrough": true }],
   "d1_databases": [{ "binding": "DB", "database_name": "pulse", "database_id": "58262bd2-e8dc-4c75-9635-bf10de8eca8e" }],
   "ai": { "binding": "AI" },   // writes the follow-up messages
   "durable_objects": { "bindings": [{ "name": "PULSE", "class_name": "PulseServer" }] },

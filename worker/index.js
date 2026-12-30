@@ -4,10 +4,6 @@
    - The data is in D1 (binding DB), see schema.sql. The timetable is in wrangler.jsonc. */
 import './india.js';
 import { DurableObject } from 'cloudflare:workers';
-import regular from '../api/_fonts/Inter_400Regular.ttf';
-import bold from '../api/_fonts/Inter_700Bold.ttf';
-import places from '../api/_places.json.gz';
-import files from '../api/_files.js';
 import db from '../api/_db.js';
 import write from '../api/_write.js';
 import small from '../api/[name].js';
@@ -16,12 +12,10 @@ import op from '../api/op.js';
 import state from '../api/state.js';
 import google from '../api/google.js';
 import lead from '../api/lead.js';
-import quote from '../api/quote.js';
 import hook from '../api/wa-hook.js';
 import tick from '../api/tick.js';
 
-files.give('_fonts/Inter_400Regular.ttf', regular); files.give('_fonts/Inter_700Bold.ttf', bold); files.give('_places.json.gz', places);
-const API = { op, state, google, lead, quote };
+const API = { op, state, google, lead };
 const MAX = 6e6;
 
 /* runs a (req, res) function and gives its answer as soon as it is ready; what it still does after that is kept going */
@@ -50,7 +44,8 @@ export class PulseServer extends DurableObject {
 }
 
 /* ---------- pages ---------- */
-const PRIVATE = ['/', '/index', '/clients', '/analytics', '/jarvis', '/calendar', '/messages', '/projects', '/quote', '/automations', '/call', '/leads', '/booking'];   // not /book, /deal, /work: clients open those
+const PRIVATE = ['/', '/index', '/clients', '/analytics', '/jarvis', '/calendar', '/messages', '/automations'];   // not /work: clients open that
+const GONE = ['/call', '/leads', '/projects', '/quote', '/booking'];   // taken out in December 2026: old bookmarks go to Today
 const enc = new TextEncoder();
 /* the same signed cookie that api/_lib.js makes */
 async function signedIn(request, secret) {
@@ -66,6 +61,8 @@ export default {
     const url = new URL(request.url), page = url.pathname.toLowerCase().replace(/\.html$/, '').replace(/(.)\/+$/, '$1');
     if (url.pathname.startsWith('/api/')) return server(env).fetch(request);
     if (!['GET', 'HEAD'].includes(request.method)) return new Response('', { status: 405 });
+    if (GONE.includes(page)) return new Response(null, { status: 302, headers: { Location: '/' } });
+    if (page === '/book' || page === '/deal') return new Response('This link is no longer in use. Please message Infinity Web & Apps.', { status: 410, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex' } });
     const mine = PRIVATE.includes(page);
     if (mine || page === '/login') {
       const ok = await signedIn(request, env.SESSION_SECRET), to = mine && !ok ? '/login' : !mine && ok ? '/' : null;
@@ -74,7 +71,6 @@ export default {
     const r = await env.ASSETS.fetch(request), h = new Headers(r.headers);
     if (mine) h.set('Cache-Control', 'private, no-cache');
     if (page === '/sw.js') h.set('Cache-Control', 'no-cache');
-    if (page === '/book' || page === '/deal') { h.set('Referrer-Policy', 'no-referrer'); h.set('X-Robots-Tag', 'noindex'); h.set('X-Frame-Options', 'SAMEORIGIN'); }
     return new Response(r.body, { status: r.status, headers: h });
   },
   /* every 15 minutes in the day, and once at night. Outside 9 am to 9 pm India time only the night run does anything. */

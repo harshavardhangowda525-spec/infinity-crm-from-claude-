@@ -29,6 +29,24 @@
     channels: ['Call', 'WhatsApp', 'Email', 'Visit', 'Meeting']
   };
 
+  /* types of business: key, name, "a website we made for …", "I make websites for …", words that give it away (first match wins) */
+  const TYPES = [
+    ['dental', 'Dentist', 'a dental clinic', 'dental clinics', /dent(al|ist)|smile|tooth|teeth|orthodon/i],
+    ['physio', 'Physiotherapist', 'a physiotherapy clinic', 'physiotherapy clinics', /physio|rehab/i],
+    ['gym', 'Gym', 'a gym', 'gyms', /\bgyms?\b|fitness|crossfit|yoga|zumba/i],
+    ['salon', 'Salon', 'a salon', 'salons', /salon|beauty|\bspa\b|\bhair|parlou?r|make ?up/i],
+    ['food', 'Restaurant or café', 'a restaurant', 'restaurants', /restaurant|caf[eé]|\bfoods?\b|bakery|kitchen|biryani|coffee/i],
+    ['school', 'School or coaching', 'a school', 'schools', /school|academy|coaching|tuition|institute|education|college|montessori/i],
+    ['estate', 'Real estate', 'a real estate business', 'real estate businesses', /real estate|realt(y|or)|propert(y|ies)|builders?\b|developers\b|construction/i],
+    ['clinic', 'Clinic or doctor', 'a clinic', 'clinics', /clinic|hospital|doctor|\bdr\b|health|diagnos|ayur|\bskin\b|derma/i],
+    ['shop', 'Shop', 'a shop', 'shops', /\bshop|\bstores?\b|retail|boutique|jewel|furniture|\bmart\b|textile/i],
+    ['other', 'Anything else', '', 'local businesses', /^/]];
+  const SAY = [
+    { q: 'It’s too costly', a: 'I understand. We can start with one simple page and add the rest later.', t: 'What did you have in mind to spend?', ok: 0 },
+    { q: 'I already have a website', a: 'Good. Does it bring you new customers every month?', t: 'Can I look at it and tell you what I would change?', ok: 0 },
+    { q: 'Call me later', a: 'Sure. I’ll call when you’re free, so I don’t disturb you.', t: 'Which day and time suit you?', ok: 0 },
+    { q: 'I get enough customers', a: 'That’s great. A site saves you time, because people stop calling for timings and prices.', t: 'How many such calls do you get in a day?', ok: 0 }];
+
   /* ---------- helpers ---------- */
   /* digits with country code, for tel: and wa.me links. Indian numbers are often saved as 98… or 098… */
   const dial = p => { let d = String(p || '').replace(/\D/g, ''); if (!/^\s*\+/.test(String(p || ''))) { d = d.replace(/^0+/, ''); if (d.length === 10) d = '91' + d; } return d.length >= 8 ? d : ''; };
@@ -67,13 +85,13 @@
       },
       notify: { browser: false },
       goal: 60,                                 // calls a day
-      book: { days: [1, 2, 3, 4, 5, 6], from: 11, to: 18, len: 30, notice: 3 },   // 0 = Sunday; hours; minutes; hours from now
-      leads: { refill: true, saved: [] },       // saved: [[area, type], …]
-      pay: { how: 'upi', upi: '', name: '' },
-      work: { links: [], prices: null },        // your public page: links to work, and prices once you saved them
+      samples: Object.fromEntries(TYPES.map(t => [t[0], ''])),   // links to past work, one per type of business
+      say: SAY.map(x => Object.assign({}, x)),   // answers for hard moments on a call
       auto: {
         spread: false, perDay: 15, retry: true, retryDays: 2, retryMax: 4, morning: true, remind: true, missed: true,
-        leads: true, projects: true, quotes: true, weekly: true, backup: true,
+        leads: true, weekly: true, backup: true,
+        best: true,                     // the call list starts with the clients most likely to say yes
+        referral: true,                 // 30 days after a yes, Pulse asks for one more name
         series: true, seriesDays: [3, 7],      // days before message 2 and message 3
         lines: ['We are checking in about your website.', 'Would you like to see some websites we made for businesses like yours?', 'Is this still something you want to do? If now is not a good time, just tell us.'],
         write: true,                    // Pulse writes the follow-up line itself, from your note and past chats
@@ -82,7 +100,7 @@
     };
   }
 
-  function blank() { return { v: 1, schema: 3, clients: [], followups: [], activity: [], calls: [], undo: null, approvals: [], read: {}, notified: {}, projects: [], quotes: [], msgs: [], replies: [], hide: [], did: [], settings: defaults() }; }
+  function blank() { return { v: 1, schema: 3, clients: [], followups: [], activity: [], calls: [], undo: null, approvals: [], read: {}, notified: {}, projects: [], quotes: [], income: [], kept: {}, msgs: [], replies: [], hide: [], did: [], settings: defaults() }; }
 
   /* ---------- state ---------- */
   const IS_BROWSER = typeof window !== 'undefined' && typeof document !== 'undefined';
@@ -99,8 +117,9 @@
     S.settings.jarvis = Object.assign(defaults().jarvis, S.settings.jarvis || {});
     S.settings.jarvis.perms = Object.assign(defaults().jarvis.perms, S.settings.jarvis.perms || {});
     S.settings.auto = Object.assign(defaults().auto, S.settings.auto || {});
-    ['book', 'leads', 'pay', 'work'].forEach(k => { S.settings[k] = Object.assign(defaults()[k], S.settings[k] || {}); });
-    ['projects', 'quotes', 'msgs', 'replies', 'did', 'hide'].forEach(k => { S[k] = S[k] || []; });
+    S.settings.samples = Object.assign(defaults().samples, S.settings.samples || {});
+    S.kept = S.kept || {};
+    ['projects', 'quotes', 'income', 'msgs', 'replies', 'did', 'hide'].forEach(k => { S[k] = S[k] || []; });
     S.read = S.read || {}; S.notified = S.notified || {}; S.approvals = S.approvals || []; S.calls = S.calls || [];
     if (!(S.schema >= 2)) migrate();
     if (S.schema === 2) { S.followups.forEach(f => { if (!f.done && f.owner === 'jarvis' && !texts(f.channel)) f.owner = 'me'; }); S.schema = 3; }
@@ -154,7 +173,7 @@
   function updateClient(id, patch, by = 'me') {
     const c = client(id); if (!c) return;
     ['name', 'contact', 'phone', 'email', 'category', 'service', 'source', 'notes', 'lostReason'].forEach(k => { if (k in patch) c[k] = patch[k]; });
-    if ('value' in patch) { c.value = Math.max(0, +patch.value || 0); S.projects.forEach(p => { if (p.clientId === id && !p.total) p.total = Math.round(c.value); }); }
+    if ('value' in patch) { c.value = Math.max(0, +patch.value || 0); }
     touch(c); emit();
   }
   /* ---------- calls ----------
@@ -173,7 +192,7 @@
   const dayStart = o => (o && +o.day) || new Date().setHours(0, 0, 0, 0);
   const openFus = id => S.followups.filter(f => f.clientId === id && !f.done);
   function remember(c, token) {
-    S.undo = token ? { token, clientId: c.id, client: JSON.parse(JSON.stringify(c)), followups: JSON.parse(JSON.stringify(S.followups.filter(f => f.clientId === c.id))), calls: JSON.parse(JSON.stringify(S.calls.filter(x => x.clientId === c.id))), projects: JSON.parse(JSON.stringify(S.projects.filter(x => x.clientId === c.id))), msgs: S.msgs.filter(m => m.clientId === c.id).map(m => m.id), acts: S.activity.filter(a => a.clientId === c.id).map(a => a.id), open: S.replies.filter(r => r.clientId === c.id && !r.done).map(r => r.id) } : null;
+    S.undo = token ? { token, clientId: c.id, client: JSON.parse(JSON.stringify(c)), followups: JSON.parse(JSON.stringify(S.followups.filter(f => f.clientId === c.id))), calls: JSON.parse(JSON.stringify(S.calls.filter(x => x.clientId === c.id))), msgs: S.msgs.filter(m => m.clientId === c.id).map(m => m.id), acts: S.activity.filter(a => a.clientId === c.id).map(a => a.id), open: S.replies.filter(r => r.clientId === c.id && !r.done).map(r => r.id) } : null;
   }
   function undoLast(token) {
     const u = S.undo; if (!u || !token || u.token !== token) return;
@@ -182,7 +201,6 @@
     S.followups = S.followups.filter(f => f.clientId !== u.clientId).concat(u.followups);
     S.calls = S.calls.filter(x => x.clientId !== u.clientId).concat(u.calls);
     S.activity = S.activity.filter(a => a.clientId !== u.clientId || u.acts.includes(a.id));
-    if (u.projects) S.projects = S.projects.filter(x => x.clientId !== u.clientId).concat(u.projects);
     if (u.msgs) S.msgs = S.msgs.filter(m => m.clientId !== u.clientId || m.state !== 'ready' || u.msgs.includes(m.id));
     if (u.open) S.replies.forEach(r => { if (u.open.includes(r.id)) delete r.done; });
     S.undo = null; emit();
@@ -191,8 +209,7 @@
     if (c.status === to) return;
     const from = c.status;
     c.history.push({ at: Date.now(), from, to, by }); c.status = to;
-    if (to === 'accepted') { c.wonAt = Date.now(); if (S.settings.auto.projects) startProject(c); }
-    else S.projects = S.projects.filter(p => p.clientId !== c.id || !p.auto || p.payments.length || p.stage);   // an untouched project goes when the client is no longer Accepted
+    if (to === 'accepted') c.wonAt = Date.now();
     if (to !== 'notcontacted') { delete c.tries; delete c.retryAt; }
     log(c.id, by, 'status', `Status: ${name(from)} → ${name(to)}.`);
   }
@@ -230,6 +247,7 @@
     picked(c, miss ? 0 : to === 'followup' ? o.up : to === 'rejected' ? null : 1);
     S.calls.push({ clientId: id, at: Date.now(), k: miss ? 'notcontacted' : to, f: c.status === 'followup' || openFus(id).length ? 1 : 0 });
     log(id, 'me', 'call', miss ? 'Called: no answer.' : `Called: ${name(to).toLowerCase()}.`);
+    if (one(o.said) && !dated(to)) log(id, 'me', 'note', 'Note: ' + one(o.said).slice(0, 300));
     if (to === 'noanswer') { if (c.status === 'new') move(c, 'notcontacted', 'me'); planRetry(c, o); }
     else {
       delete c.tries; delete c.retryAt;
@@ -273,29 +291,6 @@
     c.tries = S.settings.auto.retryMax - 1; c.retryAt = workday(dayStart(o) + DAY + 11.5 * HOUR);
     if (c.status !== 'new' && c.status !== 'notcontacted') { delete c.retryAt; addFollowup({ clientId: id, due: workday(dayStart(o) + DAY + 11.5 * HOUR), channel: 'Call', owner: 'me', note: 'Last try' }, true); }
     log(id, 'me', 'followup', 'One more try planned.'); touch(c); emit();
-  }
-
-  /* ---------- fast calls: one tap saves the call, the note, the status, the next date and the message ----------
-     o: { day, token, due (for 'later'), note, bt (random part of the booking link) } */
-  const RESULTS = {
-    noanswer: ['No answer'], reception: ['Receptionist'], wrong: ['Wrong number'],
-    details: ['Wants details'], later: ['Call later'], book: ['Book meeting'], website: ['Has a website'], yes: ['Said yes'], no: ['Not interested']
-  };
-  const inDays = (day, n) => { const d = new Date(day); d.setDate(d.getDate() + n); return workday(d.setHours(11, 0, 0, 0)); };
-  const inMonth = day => { const d = new Date(day), n = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setDate(Math.min(n, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return workday(d.setHours(11, 0, 0, 0)); };
-  function callResult(id, kind, o = {}) {
-    const c = client(id); if (!c || !Object.prototype.hasOwnProperty.call(RESULTS, kind)) return { ok: false };
-    const day = dayStart(o), said = one(o.note).slice(0, 300), join = (a, b) => [a, b].filter(Boolean).join('. ');
-    if (kind === 'later' && !(+o.due > 0)) return { ok: false };
-    const plan = { reception: [inDays(day, 1), 'Ask for the owner'], details: [inDays(day, 2), 'Ask about the details you sent'], later: [+o.due, ''], book: [inDays(day, 1), 'Booking link sent. Did they pick a time?'], website: [inMonth(day), 'Has a website. Offer a redesign'] }[kind];
-    const to = plan ? 'followup' : kind === 'noanswer' ? 'noanswer' : kind === 'yes' ? 'accepted' : 'rejected';
-    logCall(id, to, plan ? { day, token: o.token, fid: o.fid, due: plan[0], up: kind === 'reception' ? 2 : 1, channel: 'Call', owner: 'me', note: join(plan[1], said) } : { day, token: o.token });
-    if (kind === 'reception') { const x = S.calls.filter(x => x.clientId === id).pop(); if (x) x.k = 'notcontacted'; }   // you didn't reach the owner
-    if (said) log(id, 'me', 'note', 'Note: ' + said);
-    if (kind === 'wrong') c.lostReason = 'Wrong number';
-    if (kind === 'yes') startProject(c);
-    const m = kind === 'details' || kind === 'book' ? queueMsg(kind, id, { bt: o.bt }, true) : null;
-    emit(); return { ok: true, due: plan ? plan[0] : null, msg: m && m.ok ? m.id : null, why: m && !m.ok ? m.reason : '' };
   }
 
   /* ---------- old call-backs: spread them over the next days ---------- */
@@ -352,14 +347,16 @@
     soon: { n: 'Meeting today', cat: 'UTILITY', tpl: 'pulse_meeting_today', x: `Hello {{1}}, this is ${BRAND}. See you today at {{2}} for our meeting. Reply here if anything changes.`, eg: ['Asha', '4:00 pm'] },
     missed: { n: 'Missed call', cat: 'MARKETING', tpl: 'pulse_missed_call', ask: 1, x: `Hello {{1}}, this is ${BRAND}. We tried calling you about a website for your business. When is a good time to talk? Reply STOP if you don’t want messages from us.`, eg: ['Asha'] },
     follow: { n: 'Follow-up', cat: 'MARKETING', tpl: 'pulse_follow_up', x: `Hello {{1}}, this is ${BRAND}. {{2}} Reply here, or tell us a good time to call. Reply STOP if you don’t want messages from us.`, eg: ['Asha', 'We are checking in about your website.'] },
-    pay: { n: 'Payment', cat: 'UTILITY', tpl: 'pulse_payment', x: `Hello {{1}}, a reminder from ${BRAND}: {{2}} is due for your {{3}} project. Please tell us once it is paid. Thank you.`, eg: ['Asha', '₹12,500', 'Website'] },
-    quote: { n: 'Quote', cat: 'UTILITY', tpl: 'pulse_quote', x: `Hello {{1}}, here is the quote you asked for from ${BRAND}. {{2}}, total {{3}}: {{4}} Tell us if you have any questions.`, eg: ['Asha', 'Website', '₹25,000', 'https://pulse.infinitywebandapps.workers.dev/api/quote?t=example'] }
+    refer: { n: 'Referral', cat: 'MARKETING', tpl: 'pulse_referral', x: `Hello {{1}}, this is ${BRAND}. We hope your {{2}} is helping your business. Do you know one more business that needs a website or an app? Just send us their name and number here. Reply STOP if you don’t want messages from us.`, eg: ['Asha', 'website'] }
   };
-  Object.assign(TEMPLATES, {
-    details: { n: 'Work and prices', cat: 'MARKETING', tpl: 'pulse_work_and_prices', x: `Hello {{1}}, this is ${BRAND}. Here are the services and prices you asked for: {{2}} Reply here with any question. Reply STOP if you don’t want messages from us.`, eg: ['Asha', 'https://pulse.infinitywebandapps.workers.dev/work'] },
-    book: { n: 'Booking link', cat: 'UTILITY', tpl: 'pulse_booking_link', x: `Hello {{1}}, this is ${BRAND}. As we discussed on the call, please pick a time for our meeting here: {{2}} You will get a confirmation as soon as you choose.`, eg: ['Asha', 'https://pulse.infinitywebandapps.workers.dev/book'] },
-    step: { n: 'Next step', cat: 'UTILITY', tpl: 'pulse_next_step', x: `Hello {{1}}, this is ${BRAND}. For your {{2}} project, the next step is to {{3}}. You can do it on this page: {{4}} Reply here if you need help.`, eg: ['Asha', 'Website', 'approve the quote', 'https://pulse.infinitywebandapps.workers.dev/deal?t=example'] }
-  });
+  /* kinds Pulse no longer sends. Hidden from every list, but messages sent earlier can still be read. */
+  Object.entries({
+    pay: ['Payment', `Hello {{1}}, a reminder from ${BRAND}: {{2}} is due for your {{3}} project. Please tell us once it is paid. Thank you.`],
+    quote: ['Quote', `Hello {{1}}, here is the quote you asked for from ${BRAND}. {{2}}, total {{3}}: {{4}} Tell us if you have any questions.`],
+    details: ['Work and prices', `Hello {{1}}, this is ${BRAND}. Here are the services and prices you asked for: {{2}} Reply here with any question. Reply STOP if you don’t want messages from us.`],
+    book: ['Booking link', `Hello {{1}}, this is ${BRAND}. As we discussed on the call, please pick a time for our meeting here: {{2}} You will get a confirmation as soon as you choose.`],
+    step: ['Next step', `Hello {{1}}, this is ${BRAND}. For your {{2}} project, the next step is to {{3}}. You can do it on this page: {{4}} Reply here if you need help.`]
+  }).forEach(([k, t]) => Object.defineProperty(TEMPLATES, k, { value: { n: t[0], x: t[1], gone: 1 } }));
   const one = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
   const ampm = t => new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase();
   const msgText = m => TEMPLATES[m.kind].x.replace(/\{\{(\d)\}\}/g, (_, i) => m.vars[i - 1]);
@@ -374,7 +371,7 @@
       if (f.done || !(f.channel === 'Meeting' || (f.owner === 'me' && f.channel === 'WhatsApp'))) return;
       const c = byId.get(f.clientId); if (!canMsg(c) || off(f, c)) return;
       const hi = one(c.contact || c.name);
-      if (f.channel === 'WhatsApp') { want.set('fol_' + f.id, { kind: 'follow', at: f.due, vars: [hi, (f.send && one(f.note)) || line(f.step)], c, f }); return; }
+      if (f.channel === 'WhatsApp') { const own = (f.send && one(f.note)) || line(f.step), add = f.plain || /https?:/.test(own) ? '' : sampleLine(c); want.set('fol_' + f.id, { kind: 'follow', at: f.due, vars: [hi, own + add], smp: add ? 1 : 0, c, f }); return; }
       if (!A.remind || f.due <= now) return;
       let a = f.due - DAY; const h = new Date(a).getHours();
       if (h < OPEN_H) a = hour(a, OPEN_H); else if (h >= SHUT_H) a = hour(a, 20, 30);
@@ -382,26 +379,27 @@
       a = Math.max(f.due - 2 * HOUR, hour(f.due, OPEN_H));
       if (a > f.createdAt && a <= f.due - 45 * 6e4 && now < f.due - 10 * 6e4) want.set(`soon_${f.id}_${f.due}`, { kind: 'soon', at: a, vars: [hi, ampm(f.due)], c, f });
     });
+    /* one more name, 30 days after a yes. Once per client. */
+    if (A.referral) S.clients.forEach(c => {
+      if (c.status !== 'accepted' || !c.wonAt || c.askedRef || !canMsg(c)) return;
+      const a = hour(workday(c.wonAt + 30 * DAY), 11); if (now > a - 3 * DAY && now < a + 30 * DAY) want.set('refer_' + c.id, { kind: 'refer', at: a, vars: [one(c.contact || c.name), /app/i.test(c.service) && !/web/i.test(c.service) ? 'app' : 'website'], c, f: { id: '' } });
+    });
     S.msgs = S.msgs.filter(m => {
+      if (TEMPLATES[m.kind].gone && !['sent', 'sending'].includes(m.state)) return false;
       const c = byId.get(m.clientId), w = want.get(m.id); if (!c) return false;
-      if (w) { if (m.state === 'ready') { if (m.at !== w.at) delete m.told; m.at = w.at; m.vars = w.vars; } want.delete(m.id); return true; }
+      if (w) { if (m.state === 'ready') { if (m.at !== w.at) delete m.told; m.at = w.at; m.vars = w.vars; if (w.smp) m.smp = 1; else delete m.smp; } want.delete(m.id); return true; }
       if (m.state !== 'ready') return now - (m.doneAt || m.at) < 45 * DAY || m.kind === 'missed';   // the missed-call message goes once per client
-      if (['day', 'soon', 'follow'].includes(m.kind)) return false;
+      if (['day', 'soon', 'follow', 'refer'].includes(m.kind)) return false;
       if (m.kind === 'missed' && (spoke(c.status) || !A.missed)) return false;
       return canMsg(c) && now - m.at < 7 * DAY;
     });
-    want.forEach((w, id) => S.msgs.push({ id, clientId: w.c.id, kind: w.kind, at: w.at, vars: w.vars, state: 'ready', ref: w.f.id }));
+    want.forEach((w, id) => S.msgs.push({ id, clientId: w.c.id, kind: w.kind, at: w.at, vars: w.vars, state: 'ready', ref: w.f.id, smp: w.smp || undefined }));
   }
-  /* messages you ask for: a missed call, a payment reminder, a quote */
+  /* the message after a missed call */
   function queueMsg(kind, clientId, x, silent) {
     const c = client(clientId); x = x || {}; if (!canMsg(c)) return { ok: false, reason: c && c.noMsg ? 'This client asked for no messages' : 'No phone number saved' };
     const hi = one(c.contact || c.name); let id, vars;
     if (kind === 'missed') { id = 'missed_' + c.id; vars = [hi]; }
-    else if (kind === 'pay') { const p = S.projects.find(p => p.id === x.id); if (!p) return { ok: false }; const n = nextPay(p); if (!(n > 0)) return { ok: false, reason: 'Nothing left to pay' }; id = 'pay_' + p.id + '_' + new Date().toISOString().slice(0, 10); vars = [hi, inrFull(n), one(p.service)]; }
-    else if (kind === 'quote') { const q = S.quotes.find(q => q.id === x.id); if (!q) return { ok: false }; id = 'quote_' + q.id; vars = [hi, one(q.service), inrFull(q.price), `${SITE}/deal?t=${q.token}`]; }
-    else if (kind === 'details') { id = 'details_' + c.id; vars = [hi, SITE + '/work']; }
-    else if (kind === 'book') { if (!c.bt && /^[\w-]{16,40}$/.test(x.bt || '')) c.bt = x.bt; id = 'book_' + c.id; vars = [hi, SITE + '/book' + (c.bt ? '?c=' + c.bt : '')]; }
-    else if (kind === 'step') { const p = S.projects.find(p => p.id === x.id), d = p && deal(p); if (!d || !d.ask) return { ok: false, reason: 'Nothing to ask them right now' }; id = 'step_' + p.id; vars = [hi, one(p.service), d.ask, `${SITE}/deal?t=${d.q.token}`]; }
     else return { ok: false };
     const had = S.msgs.find(m => m.id === id);
     if (had) { if (kind === 'missed' || had.state === 'sending') return { ok: false, id }; Object.assign(had, { vars, at: Date.now(), state: 'ready', err: '' }); }
@@ -428,19 +426,18 @@
     m.state = 'sent'; m.doneAt = Date.now(); m.by = by; delete m.err; const c = client(m.clientId); if (!c) return;
     log(c.id, 'me', 'message', `WhatsApp ${by === 'auto' ? 'sent by Pulse' : 'sent'}: ${msgText(m)}`);
     if (m.kind === 'follow') { const f = S.followups.find(f => f.id === m.ref); if (f && !f.done) { f.done = true; f.doneAt = Date.now(); f.doneBy = 'me'; f.outcome = 'Message sent'; nextStep(f, o); } }
-    if (m.kind === 'quote') { const q = S.quotes.find(q => q.id === m.ref); if (q) q.sent = Date.now(); }
-    if (m.kind === 'quote' && S.settings.auto.quotes && !closed(c.status) && !openFus(c.id).length) addFollowup({ clientId: c.id, due: workday(dayStart(o) + 2 * DAY + 11 * HOUR), channel: 'Call', owner: 'me', note: 'Ask about the quote' }, true);
+    if (m.smp || (m.kind === 'follow' && /https?:/.test(m.vars[1] || ''))) c.smpAt = Date.now(); if (m.kind === 'refer') c.askedRef = Date.now();
     if (by === 'auto') did(`${TEMPLATES[m.kind].n} message sent to ${c.name}`, msgText(m), c.id);
   }
   function msgSent(id, o = {}) { sweep(); const m = S.msgs.find(m => m.id === id); if (!m || !['ready', 'failed'].includes(m.state)) return; const c = client(m.clientId); if (c) remember(c, o.token); sentMsg(m, 'me', o); emit(); }
   /* undo of "sent" or "skip" */
-  function msgBack(id, token) { const m = S.msgs.find(m => m.id === id); if (!m || m.by === 'auto') return; m.state = 'ready'; delete m.doneAt; delete m.by; if (token) undoLast(token);
+  function msgBack(id, token) { const m = S.msgs.find(m => m.id === id); if (!m || m.by === 'auto') return; m.state = 'ready'; delete m.doneAt; delete m.by; if (token) undoLast(token); const c = client(m.clientId); if (c) { if (m.smp) delete c.smpAt; if (m.kind === 'refer') delete c.askedRef; }
     const f = m.kind === 'follow' && S.followups.find(f => f.id === m.ref);
     if (f && f.done && !closed((client(f.clientId) || {}).status)) { f.done = false; f.doneAt = f.doneBy = null; f.outcome = ''; S.followups = S.followups.filter(x => x.id !== f.id + 'n' || x.done); }
     emit(); }
-  function msgStop(id) { sweep(); const m = S.msgs.find(m => m.id === id); if (!m || !['ready', 'failed'].includes(m.state)) return; m.state = 'stopped'; m.doneAt = Date.now(); if (m.kind === 'follow') { const f = S.followups.find(f => f.id === m.ref); if (f && !f.done) toCall(f); } emit(); }
+  function msgStop(id) { sweep(); const m = S.msgs.find(m => m.id === id); if (!m || !['ready', 'failed'].includes(m.state)) return; m.state = 'stopped'; m.doneAt = Date.now(); if (m.kind === 'refer') client(m.clientId).askedRef = Date.now(); if (m.kind === 'follow') { const f = S.followups.find(f => f.id === m.ref); if (f && !f.done) toCall(f); } emit(); }
   /* your own words for a follow-up message; empty: Pulse writes it again */
-  function msgEdit(id, text) { sweep(); const m = S.msgs.find(m => m.id === id), f = m && m.kind === 'follow' && ['ready', 'failed'].includes(m.state) && S.followups.find(f => f.id === m.ref); if (!f || f.done) return { ok: false }; f.send = 1; rewrite(f); f.note = one(text).slice(0, 420); if (f.note) f.ai = 'own'; emit(); return { ok: true }; }
+  function msgEdit(id, text) { sweep(); const m = S.msgs.find(m => m.id === id), f = m && m.kind === 'follow' && ['ready', 'failed'].includes(m.state) && S.followups.find(f => f.id === m.ref); if (!f || f.done) return { ok: false }; f.send = 1; rewrite(f); f.note = one(text).slice(0, 420); if (f.note) { f.ai = 'own'; f.plain = 1; } else delete f.plain; emit(); return { ok: true }; }
   /* what is known about a client, for writing a message. No phone number, email or value. '' when there was no contact yet and no note. */
   function facts(c, f) {
     const r0 = f.up == null ? reach(c) : { go: f.up === 1 || !!c.met }, cold = !!r0 && !r0.go && !S.replies.some(r => r.clientId === c.id && !r.out);   // never spoken to
@@ -477,10 +474,10 @@
     const call = c.status !== 'rejected' && c.status !== 'accepted';
     if (/\b(stop|unsubscribe|remove me)\b|(don.?t|do not|dont) (message|text|msg|contact|disturb)/.test(s)) return c.noMsg ? null : { a: 'stop' };
     if (/\bnot interested\b|\bno need\b|\b(don.?t|do not|dont) (need|want)\b/.test(s)) return call ? { a: 'close' } : null;
-    if (/\b(prices?|pricing|costs?|how much|charges?|rates?|quot(e|ation)|budget|packages?|kitna|esthu)\b/.test(s)) return { a: 'quote' };
+    if (/\b(prices?|pricing|costs?|how much|charges?|rates?|quot(e|ation)|budget|packages?|kitna|esthu)\b/.test(s)) return call ? { a: 'price' } : null;
     const d = last.map(dateIn).filter(Boolean).pop(); if (d && call) return { a: 'date', due: d.time ? new Date(d.day).setHours(...d.time.split(':'), 0, 0) : 0, day: d.day };
     if (!call) return null;
-    if (/\b(meet|meeting|visit|zoom|google meet)\b/.test(s)) return { a: 'book' };
+    if (/\b(meet|meeting|visit|zoom|google meet)\b/.test(s)) return { a: 'meet' };
     return { a: 'today' };
   }
   const settleThread = key => S.replies.forEach(r => { if (!r.out && (r.clientId || r.from) === key) r.done = 1; });
@@ -490,121 +487,231 @@
     if (act === 'reopen') { const L = S.replies.filter(r => !r.out && (r.clientId || r.from) === key).pop(); if (L) delete L.done; emit(); return out; }
     if (!c) { if (act === 'done') settleThread(key); emit(); return out; }
     remember(c, o.token);
-    if (act === 'date' || act === 'today') {
+    if (act === 'date' || act === 'today' || act === 'price') {
       openFus(key).filter(f => kindOf(f) !== 'meeting').forEach(f => closeFu(f, 'Replaced by a new date'));
-      if (!addFollowup({ id: o.fid, clientId: key, due: +o.due || Date.now(), channel: 'Call', owner: 'me', note: 'They replied' + (o.note ? ': ' + one(o.note).slice(0, 200) : '') }, true)) out = { ok: false };
+      if (!addFollowup({ id: o.fid, clientId: key, due: +o.due || Date.now(), channel: 'Call', owner: 'me', note: (act === 'price' ? 'They asked the price' : 'They replied') + (o.note ? ': ' + one(o.note).slice(0, 200) : '') }, true)) out = { ok: false };
     } else if (act === 'stop') { openFus(key).filter(f => kindOf(f) === 'msg').forEach(toCall); c.noMsg = 1; log(key, 'me', 'note', 'Asked for no more messages.'); }
     else if (act === 'close') { c.lostReason = 'Not interested'; move(c, 'rejected', 'me'); openFus(key).forEach(f => closeFu(f, 'Not interested')); }
-    else if (act === 'book' || act === 'details') out = queueMsg(act, key, { bt: o.bt }, true);
     if (out.ok) settleThread(key); touch(c); emit(); return out;
   }
   function hideNumber(from, on) { from = String(from || ''); if (!/^\d{6,20}$/.test(from)) return; S.hide = S.hide.filter(x => x !== from); if (on) S.hide = S.hide.concat(from).slice(-500); emit(); }
   /* the number of a new client: their earlier messages move under the client */
   function adoptReplies(id) { const c = client(id), t = c && tail(c.phone); if (!t) return; S.replies.forEach(r => { if (!r.clientId && tail('+' + r.from) === t) { r.clientId = id; if (!r.out) r.name = c.name; } }); }
 
-  /* ---------- leads from the list of places ---------- rows: [{ id, name, phone, area, cat, web }] */
-  const CATS = { dental: 'Healthcare', physio: 'Healthcare', clinic: 'Healthcare', gym: 'Fitness', salon: 'Beauty & salon', food: 'Restaurant', cafe: 'Food & café', school: 'Education', coach: 'Education', estate: 'Real estate' };
-  function addLeads(rows, save) {
-    const dups = dupFinder(), now = Date.now(); let n = 0;
-    (Array.isArray(rows) ? rows : []).slice(0, 200).forEach(r => {
-      const nm = one(r && r.name).slice(0, 120), phone = one(r && r.phone).slice(0, 40); if (!nm || !dial(phone) || dups.find(nm, phone)) return;
-      const c = { id: /^c_\w{4,40}$/.test(r.id || '') && !client(r.id) ? r.id : uid('c'), name: nm, contact: '', phone, email: '', category: CATS[r.type] || 'Other', service: 'Website', value: 0, source: 'Find leads', status: 'new', createdAt: now - n, updatedAt: now - n, wonAt: null,
-        notes: `Area: ${one(r.area).slice(0, 60)}\nType: ${one(r.cat).slice(0, 60)}\n${r.web ? 'Has a website' : 'No website listed'}`, history: [{ at: now, from: null, to: 'new', by: 'me' }] };
-      S.clients.push(c); S.activity.push({ id: uid('a'), clientId: c.id, at: now, by: 'me', type: 'created', text: 'Added from Find leads.' }); dups.add(c); n++;
-    });
-    if (save && save[0]) saveArea(save);
-    if (n) delete S.dry; emit(); return { ok: true, n };
-  }
-  function saveArea(x, on = true) { const L = S.settings.leads, k = String(x); L.saved = L.saved.filter(s => String(s) !== k); if (on) L.saved = L.saved.concat([[one(x[0]).slice(0, 60), one(x[1]).slice(0, 20)]]).slice(-12); delete S.dry; }
-  function leadArea(x, on) { if (Array.isArray(x)) { saveArea(x, on); emit(); } }
-  function dropLeads(ids) { const k = new Set(ids || []); S.clients = S.clients.filter(c => !(k.has(c.id) && c.status === 'new' && c.source === 'Find leads' && c.history.length === 1)); emit(); }   // undo of adding
-
-  /* ---------- times a client can book ---------- busy: [[from, to], …] from Google */
-  const HORIZON = 14;
-  function slots(busy, now = Date.now()) {
-    const B = S.settings.book, step = Math.max(15, +B.len || 30) * 6e4, first = now + Math.max(0, +B.notice || 0) * HOUR, out = [];
-    const taken = S.followups.filter(f => !f.done && f.channel === 'Meeting' && client(f.clientId) && f.due > now - DAY).map(f => [f.due, f.due + (f.mins || 60) * 6e4]).concat(busy || []);
-    for (let i = 0; i <= HORIZON; i++) {
-      const d = new Date(now); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + i); if (!B.days.includes(d.getDay())) continue;
-      const end = new Date(d).setHours(+B.to, 0, 0, 0), S1 = [];
-      for (let t = new Date(d).setHours(+B.from, 0, 0, 0); t + step <= end; t += step) if (t >= first && !taken.some(b => b[0] < t + step && b[1] > t)) S1.push(t);
-      if (S1.length) out.push({ day: d.getTime(), at: S1 });
-    }
-    return out;
-  }
-
   /* Jarvis's open follow-ups become messages from Pulse (or calls, without a number), and Jarvis is switched off */
   function jarvisOff() { const l = S.followups.filter(f => !f.done && f.owner === 'jarvis'); S.settings.jarvis.linked = false; l.forEach(f => { if (!canMsg(client(f.clientId))) toCall(f); }); setKind(l.filter(f => f.owner === 'jarvis').map(f => f.id), 'msg'); return { ok: true, n: l.length }; }
 
-  /* ---------- projects and payments ----------
-     { id, clientId, service, total, stage 0–4 (steps finished), deliver, payBy, payments: [{ id, at, amount }], auto } */
-  const STAGES = ['Advance', 'Design', 'Build', 'Delivered'];
-  const paid = p => p.payments.reduce((a, x) => a + x.amount, 0), balance = p => Math.max(0, p.total - paid(p));
-  const lastQuote = id => S.quotes.filter(q => q.clientId === id).sort((a, b) => b.at - a.at)[0];
-  /* the advance first, then the rest */
-  function nextPay(p) { const adv = Math.round(p.total * (p.adv == null ? 50 : p.adv) / 100), got = paid(p); return got < adv ? adv - got : balance(p); }
-  function startProject(c, x = {}) {
-    if (S.projects.some(p => p.clientId === c.id && p.stage < 4)) return null;
-    const q = lastQuote(c.id), p = { id: x.id || uid('p'), clientId: c.id, service: x.service || (q && q.service) || c.service || 'Website', total: Math.max(0, Math.round(+x.total || (q && q.price) || c.value || 0)), adv: q ? q.advance : 50, stage: 0, deliver: null, payBy: null, payments: [], at: Date.now() };
-    if (!x.id) p.auto = 1; S.projects.push(p); return p;
+  /* ---------- money that came in ----------
+     S.income: { id, at, amount, clientId }. Payments saved with old projects still count. */
+  const moneyList = () => S.income.concat(...S.projects.map(p => (p.payments || []).map(x => ({ id: x.id, at: x.at, amount: x.amount, clientId: p.clientId, old: 1 }))));
+  const moneyIn = (start, end) => moneyList().reduce((a, x) => a + (x.at >= start && x.at < end ? x.amount : 0), 0);
+  function addIncome(x) {
+    const n = Math.round(+(x && x.amount) || 0); if (!(n > 0) || n > 1e9) return { ok: false };
+    const c = x.clientId && client(x.clientId), at = Math.min(+x.at || Date.now(), Date.now());
+    if (S.income.some(y => y.id === x.id)) return { ok: true };
+    S.income.push({ id: x.id || uid('in'), at, amount: n, clientId: c ? c.id : '' });
+    if (c) log(c.id, 'me', 'note', `Payment received: ${inrFull(n)}.`); emit(); return { ok: true };
   }
-  function addProject(clientId, x) { const c = client(clientId); if (!c || !x || !x.id) return; startProject(c, x); emit(); }
-  function updateProject(id, patch) {
-    const p = S.projects.find(p => p.id === id); if (!p || !patch) return; delete p.auto;
-    if ('service' in patch) p.service = one(patch.service).slice(0, 80) || p.service;
-    if ('total' in patch) p.total = Math.max(0, Math.round(+patch.total || 0));
-    if ('stage' in patch) p.stage = Math.min(4, Math.max(0, patch.stage | 0));
-    ['deliver', 'payBy'].forEach(k => { if (k in patch) p[k] = +patch[k] || null; });
-    emit();
-  }
-  function addPayment(id, x) {
-    const p = S.projects.find(p => p.id === id), n = Math.round(+(x && x.amount) || 0); if (!p || !(n > 0)) return; delete p.auto;
-    p.payments.push({ id: x.id || uid('pm'), at: +x.at || Date.now(), amount: n }); if (!p.stage) p.stage = 1; if (!balance(p)) p.payBy = null; delete p.claim; kick(p);
-    S.msgs = S.msgs.filter(m => !(m.kind === 'pay' && m.ref === id && m.state === 'ready'));
-    log(p.clientId, 'me', 'note', `Payment received: ${inrFull(n)}.`); emit();
-  }
-  /* ---------- from yes to paid ----------
-     q.ok: the client approved. p.claim: the client says the advance is paid. p.info: logo, photos, services, address. p.started: work can begin. */
-  const advance = p => Math.round(p.total * (p.adv == null ? 50 : p.adv) / 100);
-  function kick(p) {
-    const q = lastQuote(p.clientId);
-    if (p.started || !p.info || paid(p) < advance(p)) return;
-    p.started = Date.now(); if (!p.stage) p.stage = 1;
-    if (!p.deliver) { const d = new Date(); d.setDate(d.getDate() + (q ? q.days : 15)); d.setHours(10, 0, 0, 0); p.deliver = d.getTime(); }
-    did(`Project started: ${(client(p.clientId) || {}).name || ''}`, `${p.service}, due ${date(p.deliver)}`, p.clientId);
-  }
-  /* the client said yes by phone, or sent the details another way */
-  function dealOk(qid) { const q = S.quotes.find(q => q.id === qid); if (q) srv.dealApprove(q); }
-  function haveInfo(id) { const p = S.projects.find(p => p.id === id); if (!p || p.info) return; p.info = { at: Date.now(), own: 1 }; kick(p); emit(); }
-  /* where a project stands. ask: what the client should do next, in words for the reminder */
-  function deal(p) {
-    const q = lastQuote(p.clientId), adv = advance(p), left = Math.max(0, adv - paid(p));
-    const steps = [true, !!(q && (q.sent || q.ok)), !!(q && q.ok), !!(p.total && !left), !!p.info, !!p.started], at = steps.indexOf(false);
-    return { q, adv, left, steps, at, ask: !q ? '' : !q.ok ? 'approve the quote' : left > 0 ? `pay the advance of ${inrFull(left)}` : !p.info ? 'send your logo, photos and details' : '' };
+  function removeIncome(id) { S.income = S.income.filter(x => x.id !== id); emit(); }
+  /* the last n months, oldest first */
+  function months(n = 6) {
+    const L = moneyList(), d = new Date();
+    return Array.from({ length: n }, (_, i) => { const a = new Date(d.getFullYear(), d.getMonth() - n + 1 + i, 1).getTime(), z = new Date(d.getFullYear(), d.getMonth() - n + 2 + i, 1).getTime(), list = L.filter(x => x.at >= a && x.at < z).sort((x, y) => y.at - x.at); return { at: a, end: z, list, total: list.reduce((s, x) => s + x.amount, 0) }; });
   }
 
-  function removePayment(id, pid) { const p = S.projects.find(p => p.id === id); if (!p) return; p.payments = p.payments.filter(x => x.id !== pid); emit(); }
-  function deleteProject(id) { S.projects = S.projects.filter(p => p.id !== id); emit(); }
-  /* money to ask for: due within 2 days, or late */
-  const payDue = () => S.projects.filter(p => client(p.clientId) && balance(p) > 0 && p.payBy && p.payBy < new Date().setHours(0, 0, 0, 0) + 3 * DAY).sort((a, b) => a.payBy - b.payBy);
+  /* ---------- samples of your work ---------- */
+  function typeOf(c) {
+    const kind = (String(c.notes || '').match(/^Type: .*$/m) || [''])[0], hit = t => TYPES.find(x => x[0] !== 'other' && x[4].test(t));
+    return hit(c.name) || hit(kind) || hit(c.category || '') || TYPES[TYPES.length - 1];
+  }
+  const link = u => /^https?:\/\/[^\s"'<>]+\.[^\s"'<>]+$/i.test(u || '') ? u : '';
+  function sample(c) {
+    const L = S.settings.samples, t = typeOf(c), u = link(L[t[0]]) || (t[0] === 'dental' || t[0] === 'physio' ? link(L.clinic) : ''), any = link(L.other), k = link(L[t[0]]) ? t : TYPES.find(x => x[0] === 'clinic');
+    return u ? { url: u, text: k[2] ? `Here is a website we made for ${k[2]}: ${u}` : `Here is a website we made: ${u}` } : any ? { url: any, text: `Here is a website we made: ${any}` } : null;
+  }
+  /* added to one follow-up message per client */
+  const sampleLine = c => { const x = !c.smpAt && sample(c); return x ? ' ' + x.text : ''; };
 
-  /* ---------- quotes ---------- */
-  const PLANS = {
-    'Website': [25000, ['Up to 6 pages', 'Works on phones and computers', 'WhatsApp button and enquiry form']],
-    'Mobile app': [60000, ['Android app', 'Admin page', 'Play Store upload']],
-    'Website + app': [75000, ['Everything in Website', 'Android app', 'One admin page for both']],
-    'Branding': [15000, ['Logo', 'Colours and fonts', 'Social media kit']],
-    'SEO / ads': [10000, ['Google Business profile', 'Search setup for your website', 'Monthly report']],
-    'Maintenance': [5000, ['Small changes each month', 'Backups and updates', 'Help on WhatsApp']]
-  };
-  function saveQuote(q) {
-    const c = q && client(q.clientId); if (!c || !/^[\w-]{22,64}$/.test(q.token || '') || !(+q.price > 0)) return { ok: false };
-    const old = S.quotes.find(x => x.id === q.id);
-    const x = { id: q.id || uid('q'), clientId: c.id, token: q.token, service: one(q.service).slice(0, 80) || 'Website', items: (Array.isArray(q.items) ? q.items : []).map(i => one(i).slice(0, 120)).filter(Boolean).slice(0, 12), price: Math.round(+q.price), advance: Math.min(100, Math.max(0, Math.round(+q.advance || 0))), days: Math.min(365, Math.max(1, Math.round(+q.days || 15))), at: Date.now(), no: old ? old.no : 1 + S.quotes.reduce((a, b) => Math.max(a, b.no || 0), 0) };
-    if (old && old.price !== x.price) delete old.ok;   // a new price needs a new yes
-    if (old) Object.assign(old, x, { token: old.token }); else { S.quotes.push(x); log(c.id, 'me', 'note', `Quote ${x.no} made: ${x.service}, ${inrFull(x.price)}.`); }
-    S.projects.forEach(p => { if (p.clientId === c.id && !p.payments.length && p.stage < 1) Object.assign(p, { service: x.service, total: x.price, adv: x.advance }); });   // nothing paid yet: the project follows the quote
-    c.value = x.price; touch(c); emit(); return { ok: true, id: x.id };
+  /* ---------- your own words about each client ----------
+     newest private note and newest message from them. Lines Pulse wrote itself don't count. */
+  const MADE = /^(They replied|They asked the price|No reply to \d|From Jarvis|Last try|Booked by the client|After the meeting$|They didn’t come)/;
+  function wordsOf(id) {
+    const W = new Map(), put = (cid, k, at, t) => { t = one(t); if (!t || (id && cid !== id)) return; const w = W.get(cid) || {}; if (!w[k] || at >= w[k].at) w[k] = { at, t }; W.set(cid, w); };
+    S.followups.forEach(f => { if (f.owner !== 'me' || f.closed && !f.memo && f.send) return; const n = f.memo || (f.send ? '' : f.note); if (n && !MADE.test(n)) put(f.clientId, 'note', f.createdAt, n.replace(/^After the meeting\. /, '')); if (f.done && !f.closed && f.outcome && f.outcome !== 'Message sent') put(f.clientId, 'note', f.doneAt, f.outcome); });
+    S.activity.forEach(a => { if (a.type === 'note' && /^Note: /.test(a.text)) put(a.clientId, 'note', a.at, a.text.slice(6)); });
+    S.replies.forEach(r => { if (!r.out && r.clientId) put(r.clientId, 'said', r.at, r.text); });
+    return W;
+  }
+  const TOPIC = [['price', /\b(prices?|pricing|costs?|quot(e|ation)|estimate|budget|charges?|rates?)\b/i, 'Asked about the price'], ['work', /\b(samples?|portfolio|demo|previous work|examples?)\b/i, 'Wants to see your work'], ['decide', /\b(son|daughter|wife|husband|partner|brother|father|boss|management|discuss|think about|thinking|decide)\b/i, 'Is talking it over'], ['details', /\b(details|proposal|brochure|interested|keen)\b/i, 'Wants to know more'], ['later', /\b(later|call ?back|call after|busy|next (week|month))\b/i, 'Asked you to call back']];
+  const NOPE = /\b(not interested|no need|don.?t (want|need)|too costly|no budget|not now)\b/i;
+  const topic = t => t && !NOPE.test(t) ? TOPIC.find(x => x[1].test(t)) || null : null;
+
+  /* types of business that pick up clearly more often at this hour, from your own calls (10 or more at about this time) */
+  function goodNow() {
+    const h = new Date().getHours(), T = {}, by = new Map(S.clients.map(c => [c.id, c])), out = new Set(); let all = 0, hit = 0;
+    S.calls.forEach(x => { const c = !x.off && by.get(x.clientId); if (!c) return; const ok = x.k === 'notcontacted' ? 0 : 1; all++; hit += ok; if (Math.abs(new Date(x.at).getHours() - h) > 1) return; const k = typeOf(c)[0], t = T[k] = T[k] || [0, 0]; t[0]++; t[1] += ok; });
+    Object.entries(T).forEach(([k, t]) => { if (t[0] >= 10 && t[1] / t[0] > Math.max(.3, hit / all * 1.2)) out.add(k); }); return out;
+  }
+
+  /* ---------- how likely is a yes ---------- v: 3 hot, 2 warm, 1 cold */
+  function heat(c, f, W) {
+    const w = (W || wordsOf(c.id)).get(c.id) || {}, now = Date.now(), r = reach(c), up = [], t = topic(w.note && w.note.t), add = (n, why) => up.push([n, why]); let down = 0;
+    if (w.said && now - w.said.at < 7 * DAY && !NOPE.test(w.said.t)) add(40, 'Replied on WhatsApp ' + rel(w.said.at));
+    if (c.source === 'Website form' && (c.status === 'new' || c.status === 'notcontacted')) add(45, 'Filled in your website form');
+    if (c.source === 'Referral' && c.refBy) add(32, 'Came from a happy client');
+    if (t) add({ price: 32, work: 30, details: 26, decide: 16, later: 6 }[t[0]], t[2]);
+    if (W && W.now && W.now.size) { const T = typeOf(c); if (W.now.has(T[0])) add(8, T[3][0].toUpperCase() + T[3].slice(1) + ' usually pick up around now'); }
+    if (r && r.up === 1) add(12, 'Picked up last time');
+    if (f && f.due >= new Date().setHours(0, 0, 0, 0)) add(5, 'You planned it for today');
+    if (c.tries) down += c.tries * 8; else if (r && r.up === 0) down += 6;
+    if (w.note && NOPE.test(w.note.t)) down += 15;
+    up.sort((a, b) => b[0] - a[0]); const n = up.reduce((a, x) => a + x[0], 0) - down;
+    return { n, v: n >= 30 ? 3 : n >= 10 ? 2 : 1, why: up.slice(0, 2).map((x, i) => i ? x[1][0].toLowerCase() + x[1].slice(1) : x[1]).join(', ') || (c.tries ? `No answer ${c.tries === 1 ? 'once' : c.tries + ' times'}` : r && r.up === 0 ? 'Didn’t pick up last time' : c.status === 'new' ? 'New lead' : 'Nothing written down') };
+  }
+
+  /* ---------- before you call: what happened, how to start, what to find out ---------- */
+  function brief(c) {
+    const w = wordsOf(c.id).get(c.id) || {}, r = reach(c), T = typeOf(c), calls = S.calls.filter(x => x.clientId === c.id && !x.off), miss = calls.filter(x => x.k === 'notcontacted').length, talk = calls.filter(x => x.k !== 'notcontacted').pop();
+    const said = w.said && (!w.note || w.said.at > w.note.at) ? w.said : null, go = !!said || !!(r && r.go), t = topic(said ? said.t : w.note && w.note.t), k = t && t[0], cut = x => x.length > 150 ? x.slice(0, 150) + '…' : x;
+    const svc = /app/i.test(c.service) && !/web/i.test(c.service) ? 'an app' : 'a website', web = /^Has a website$/m.test(c.notes || '');
+    const last = said ? `They wrote: “${cut(said.t)}”` : w.note ? cut(w.note.t) : go ? `You spoke${talk ? ' on ' + date(talk.at) : ' before'}. Nothing was written down.` : miss ? `You called ${miss === 1 ? 'once' : miss + ' times'}, no answer. You have never spoken.` : 'You have not called them yet.';
+    const start = !go ? `“I make websites for ${T[3]} in Bengaluru. Is this a good time?”` : k === 'price' ? '“You asked me about the price. Do you have two minutes?”' : k === 'work' ? '“You wanted to see our work. Can I show you one website now?”' : k === 'decide' ? '“Did you get a chance to talk it over?”' : k === 'later' ? '“You asked me to call back. Is this a good time?”' : `“We spoke about ${svc} for your business. Is this a good time?”`;
+    const find = !go ? (web ? 'Does their website bring them new customers?' : 'How do new customers find them today?') : k === 'price' ? 'What do they want to spend, and by when?' : k === 'decide' ? 'Who decides, and by when?' : k === 'work' ? 'Which one do they like, and why?' : 'What do they want it to do for them?';
+    return { last, start, find, go };
+  }
+  /* one page for a meeting */
+  const ASK = { dental: 'Which treatments do they want more of?', physio: 'Which treatments do they want more of?', clinic: 'Which treatments do they want more of?', gym: 'Do they want new members, or an app for the members they have?', salon: 'Do they want online booking?', food: 'Do they want table booking or online orders?', school: 'When do admissions open?', estate: 'How many projects should it show?', shop: 'Do they want to sell online?', other: 'What should it do for their business?' };
+  function sheet(c) {
+    const L = [], add = (at, t) => { t = one(t).slice(0, 220); if (t && !L.some(x => x.t === t)) L.push({ at, t }); };
+    S.followups.forEach(f => { if (f.clientId !== c.id || f.owner !== 'me' || (f.channel === 'Meeting' && !f.done)) return; const n = f.memo || (f.send ? '' : f.note); if (n && !/^(No reply to \d|Last try)/.test(n)) add(f.createdAt, n); if (f.done && !f.closed && f.outcome && f.outcome !== 'Message sent') add(f.doneAt, f.outcome); });
+    S.activity.forEach(a => { if (a.clientId === c.id && a.type === 'note' && /^Note: /.test(a.text)) add(a.at, a.text.slice(6)); });
+    S.replies.forEach(r => { if (r.clientId === c.id && !r.out) add(r.at, 'They wrote: ' + r.text); });
+    const area = (String(c.notes || '').match(/^(?:Area|Address): *(.+)$/m) || [])[1] || '';
+    return { told: L.sort((a, b) => b.at - a.at).slice(0, 5), notes: L.length ? '' : one(c.notes).slice(0, 300), ask: [ASK[typeOf(c)[0]], 'Who sends the photos, timings and address?', 'When do they want it live, and who says the final yes?'], map: `${c.name} ${area} Bengaluru`.replace(/\s+/g, ' '), type: typeOf(c)[1] };
+  }
+  /* after a meeting: 'yes' | 'think' | 'noshow' | 'no'. Not a call, so the call count stays. */
+  function meetingDone(id, how, o = {}) {
+    const c = client(id), W = { yes: 'They said yes', think: 'They are thinking', noshow: 'They didn’t come', no: 'They said no' }; if (!c || !Object.prototype.hasOwnProperty.call(W, how)) return { ok: false };
+    const M = openFus(id).filter(f => f.channel === 'Meeting'); if (!M.length) return { ok: false };
+    remember(c, o.token); const now = Date.now(), said = one(o.note).slice(0, 300);
+    M.forEach(f => { f.done = true; f.doneAt = now; f.doneBy = 'me'; f.outcome = W[how]; if (how === 'noshow') f.closed = true; });
+    log(id, 'me', 'meeting', 'Meeting: ' + W[how].toLowerCase() + '.'); if (said) log(id, 'me', 'note', 'Note: ' + said);
+    if (how !== 'noshow') { c.met = 1; c.up = 1; }
+    let f = null;
+    if (how === 'yes' || how === 'no') { if (how === 'yes' || c.status !== 'accepted') { move(c, how === 'yes' ? 'accepted' : 'rejected', 'me'); openFus(id).forEach(x => closeFu(x, W[how])); } }
+    else if (c.status !== 'accepted') {
+      const msg = how === 'noshow' && canMsg(c), day = dayStart(o);
+      openFus(id).forEach(x => closeFu(x, 'Replaced after the meeting'));
+      f = addFollowup(msg ? { id: o.fid, clientId: id, due: now, channel: 'WhatsApp', owner: 'me', send: true, ai: 'own', note: 'We missed you at our meeting. When is a better time for you?', memo: 'They didn’t come to the meeting' } : { id: o.fid, clientId: id, due: workday(day + (how === 'think' ? 2 : 1) * DAY + 11 * HOUR), channel: 'Call', owner: 'me', note: how === 'think' ? ['After the meeting', said].filter(Boolean).join('. ') : 'They didn’t come to the meeting. Ask for a new time' }, true);
+    }
+    if (f && f.send) { f.plain = 1; sweep(); }   // no sample in this one
+    touch(c); emit(); return { ok: true, due: f ? f.due : null, msg: f && f.send ? 'fol_' + f.id : null };
+  }
+
+  /* ---------- what you promised ----------
+     read from your own notes of the last 7 days. Ticked ones are kept in S.kept. */
+  const PEOPLE = 'son|daughter|wife|husband|brother|sister|father|partner|owner|manager|boss', WHAT = [['price', 'Send the price', '(?:the |a )?(?:prices?|pricing|cost|quot(?:e|ation)|estimate|rates?)'], ['samples', 'Send samples', '(?:some |the |our |a )?(?:samples?|portfolio|demo|previous work|our work|examples?|website links?)'], ['details', 'Send the details', '(?:the |all |more )?(?:details|info(?:rmation)?|proposal|brochure)']];
+  function promiseIn(t) {
+    const s = ' ' + t.toLowerCase() + ' ', out = [];
+    WHAT.forEach(([k, n, re]) => { if (new RegExp(`\\b(send|share|mail|email|give|forward|show)(?: (?:him|her|them|me|it))? (?:[a-z]+ (?:and|&) )?${re}\\b|\\b(want|need|ask|asked|wants|needs|asking)(?:ed|s)?(?: for)? ${re}(?: \\w+){0,2} (?:on|by|in|over) (?:whatsapp|wa|mail|email)\\b`).test(s) && !/\b(already|don.?t|do not|not|they(?:.ll| will)|he(?:.ll| will)|she(?:.ll| will)|will he|have|has) (send|sent|share|shared|give|given)\b|\bsent\b/.test(s)) out.push([k, n]); });
+    const p = s.match(new RegExp(`\\b(?:call|speak to|talk to|ring) (?:the |his |her |their )?(${PEOPLE})\\b|\\b(${PEOPLE}) (?:handles|decides|looks after|takes care)`)); if (p) out.push(['who', 'Call the ' + (p[1] || p[2])]);
+    const a = /\b(show|share|explain)(?: (?:him|her|them))? (?:the |an |our )?app\b/.test(s); if (a) out.push(['app', 'Show the app idea']);
+    return out;
+  }
+  function promises() {
+    const now = Date.now(), out = new Map(), byId = new Map(S.clients.map(c => [c.id, c]));
+    const read = (cid, at, text) => { const c = byId.get(cid); if (!c || c.status === 'rejected' || now - at > 7 * DAY || !text || MADE.test(text)) return;
+      String(text).split(/[,.;\n]| and (?=call|send|share|will)| then /i).forEach(part => promiseIn(part).forEach(([k, n]) => { const id = `${cid}_${k}_${new Date(at).toISOString().slice(0, 10)}`; if (S.kept[id] || out.has(id)) return; const d = dateIn(part, at); out.set(id, { id, clientId: cid, k, n, note: one(text), due: d ? d.day : new Date(at).setHours(0, 0, 0, 0) }); })); };
+    S.followups.forEach(f => { if (f.owner === 'me') { read(f.clientId, f.createdAt, f.memo || (f.send ? '' : f.note)); if (f.done && !f.closed) read(f.clientId, f.doneAt, f.outcome); } });
+    S.activity.forEach(a => { if (a.type === 'note' && /^Note: /.test(a.text)) read(a.clientId, a.at, a.text.slice(6)); });
+    /* the same promise written twice counts once, the newest one */
+    const seen = new Set(); return [...out.values()].reverse().filter(p => { const k = p.clientId + p.k; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.due - b.due);
+  }
+  function keepPromise(id, on = true) {
+    id = String(id || ''); const m = id.match(/^(.+)_([a-z]+)_\d{4}-\d\d-\d\d$/); if (!m) return; const old = Date.now() - 30 * DAY;
+    if (on) promises().concat({ id }).forEach(p => { if (p.id === id) S.kept[p.id] = Date.now(); }); else delete S.kept[id];
+    Object.keys(S.kept).forEach(k => { if (S.kept[k] < old) delete S.kept[k]; }); emit();
+  }
+
+  /* ---------- nobody forgotten ---------- clients you spoke to, open, with no next date */
+  function forgotten() {
+    const has = {}, W = wordsOf(); S.followups.forEach(f => { if (!f.done) has[f.clientId] = 1; });
+    return S.clients.filter(c => (c.status === 'contacted' || c.status === 'followup') && !has[c.id]).map(c => ({ c, hot: heat(c, null, W) })).sort((a, b) => b.hot.n - a.hot.n || b.c.updatedAt - a.c.updatedAt).map(x => x.c);
+  }
+  /* free places from tomorrow on, at most perDay calls a day, none on Sunday */
+  function filler(day) {
+    const per = Math.max(1, S.settings.auto.perDay | 0), load = {}, key = t => new Date(t).setHours(0, 0, 0, 0), step = t => { const n = new Date(t); n.setDate(n.getDate() + 1); return n.getTime(); };
+    S.followups.forEach(f => { if (!f.done && f.owner === 'me' && f.channel === 'Call' && f.due >= day) load[key(f.due)] = (load[key(f.due)] || 0) + 1; });
+    const was = Object.assign({}, load); let d = step(day);
+    return { was, load, step, per, next() { while ((load[d] || 0) >= per || new Date(d).getDay() === 0) d = step(d); const i = load[d] || 0; load[d] = i + 1; return d + 10 * HOUR + Math.min(i, 30) * 20 * 6e4; } };
+  }
+  /* the next 5 working days: calls planned already, and what planning everyone would add */
+  function planDays(n) { const day = new Date().setHours(0, 0, 0, 0), F = filler(day), out = []; for (let i = 0; i < n; i++) F.next(); for (let d = F.step(day); out.length < 5; d = F.step(d)) if (new Date(d).getDay()) out.push({ at: d, n: F.was[d] || 0, add: (F.load[d] || 0) - (F.was[d] || 0) }); return out; }
+  function planAll(o = {}) {
+    const L = forgotten(), F = filler(dayStart(o)), W = wordsOf(), ids = [], was = {}; if (!L.length) return { ok: false, n: 0 }; let due = 0;
+    L.forEach(c => {
+      due = F.next(); was[c.id] = c.status; const w = W.get(c.id);
+      if (c.status !== 'followup') { c.history.push({ at: Date.now(), from: c.status, to: 'followup', by: 'me', auto: true }); c.status = 'followup'; }
+      const f = { id: uid('f'), clientId: c.id, due, channel: 'Call', owner: 'me', note: w && w.note ? w.note.t.slice(0, 300) : '', done: false, doneAt: null, outcome: '', doneBy: null, createdAt: w && w.note ? w.note.at : Date.now() };
+      S.followups.push(f); ids.push(f.id);
+    });
+    S.planned = { at: Date.now(), n: L.length, until: due, ids, was }; S.undo = null;
+    did(`Gave ${L.length} ${L.length === 1 ? 'client' : 'clients'} a next date, up to ${date(due)}`, `At most ${F.per} calls a day, none on Sunday`); emit(); return { ok: true, n: L.length, until: due };
+  }
+  function undoPlanAll() {
+    const u = S.planned; if (!u) return; const ids = new Set(u.ids), back = new Set();
+    S.followups = S.followups.filter(f => { if (!ids.has(f.id) || f.done) return true; back.add(f.clientId); return false; });
+    S.clients.forEach(c => { const h = c.history[c.history.length - 1]; if (back.has(c.id) && c.status === 'followup' && u.was[c.id] !== 'followup' && h && h.auto) { c.history.pop(); c.status = u.was[c.id]; } });
+    delete S.planned; emit();
+  }
+
+  /* a note on its own, for clients who already said yes */
+  function addNote(id, text) { const c = client(id); if (!c || !one(text)) return { ok: false }; log(id, 'me', 'note', 'Note: ' + one(text).slice(0, 300)); touch(c); emit(); return { ok: true }; }
+  /* an answer that worked: it moves up the list */
+  function saidWorked(q) { const x = (S.settings.say || []).find(x => x.q === q); if (x) { x.ok = (x.ok || 0) + 1; emit(); } }
+
+  /* a happy client answered with a name and number: a new lead */
+  function referred(c, text) {
+    const m = String(text).match(/(?:\+?91[\s-]?)?0?([6-9]\d{4}[\s-]?\d{5})(?!\d)/); if (!m || tail(m[1]) === tail(c.phone)) return;
+    const nm = one(text.replace(m[0], ' ').replace(/\b(name|number|phone|contact|mobile|no|is|his|her|their|and|you can|please|sure|yes|yeah|ok|okay|hi|hello|thanks|thank you|sir|madam|my|friend|brother|sister|save|call|this|here|try|talk to|speak to)\b|[:\-–,.()]/gi, ' ')).slice(0, 80) || m[1], had = dupFinder().find(nm, m[1]); if (had) return;
+    const n = addClient({ name: nm, phone: m[1], status: 'new', source: 'Referral', notes: `Referred by ${c.name}. They wrote: ${one(text).slice(0, 300)}` }); n.refBy = c.id;
+    did(`New lead from ${c.name}: ${n.name}`, 'They answered your referral message', n.id);
+  }
+
+  /* ---------- type it once ----------
+     "asha dental picked up, wants price, call after pongal" → who, what happened, when, and the note.
+     cur: the client on the call card, used when no name is written. Nothing is saved here: the page shows it first. */
+  const SAID = [
+    ['rejected', /\b(not interested|no need|said no|says no|rejected|reject|don.?t (?:want|need)|doesn.?t (?:want|need)|wrong number)\b/],
+    ['noanswer', /\b(no answer|no response|(?:did ?n.?t|did not|does ?n.?t|not|never|no one|nobody) (?:pick(?:ed|ing)?(?: up)?|answer(?:ed|ing)?|reachable)|unanswered|switched off|not reachable|ringing|rang out|cut the call)\b/],
+    ['meeting', /\b(meeting|meet|visit|appointment)\b/],
+    ['accepted', /\b(said yes|says yes|accepted|agreed|confirmed|deal done|closed the deal|paid(?: the)? advance)\b/],
+    ['contacted', /\b(picked up|picked|answered|spoke|talked|contacted)\b/]];
+  const FILL = new Set('call called calling try again back follow up him her them they on at by in the a an after before till until for to with and but then please will ill said me us is it next this coming day days week weeks month months tomorrow today tmrw evening morning afternoon night noon am pm oclock monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun jan feb mar apr may jun jul aug sep oct nov dec january february march april june july august september october november december pongal sankranti sankranthi diwali deepavali ugadi holi dasara dussehra christmas xmas new year one two three four five six seven ten couple few of booked fixed'.split(' '));
+  const WHEN = /^(\d.*|to(day|morrow|night)|am|pm|noon|morning|evening|afternoon|days?|weeks?|months?|(mon|tues|wednes|thurs|fri|satur|sun)day|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|pongal|diwali|sankranti)$/;
+  const NOT = new Set('call called picked price website meeting tomorrow today evening morning answer after before next week month wants want need needs interested later back send samples not yes said and the for with app web spoke talked'.split(' '));
+  const parts = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’.]/g, '').split(/[^a-z0-9]+/).filter(Boolean);
+  const near = (a, b) => { if (a === b) return 1; if (a.length < 4 || b.length < 4) return 0; if (b.startsWith(a) || a.startsWith(b)) return .8; if (a.length < 5 || b.length < 5 || Math.abs(a.length - b.length) > 1) return 0; let i = 0, x = a, y = b; while (x[i] === y[i] && i < x.length) i++; const rest = (p, q) => p === q; return rest(x.slice(i + 1), y.slice(i + 1)) || rest(x.slice(i + 1), y.slice(i)) || rest(x.slice(i), y.slice(i + 1)) ? .7 : 0; };
+  function whoIn(text) {
+    const phone = (String(text).replace(/[\s-]/g, '').match(/\d{10}/) || [])[0]; if (phone) { const c = S.clients.find(c => tail(c.phone) === phone); if (c) return { list: [c], sure: true, used: new Set() }; }
+    const P = parts(text), T = P.concat(P.slice(1).map((w, i) => P[i] + w)).filter(w => w.length > 1 && !/^\d+$/.test(w)), N = S.clients.map(c => [c, [...new Set(parts(c.name))]]), freq = {}; N.forEach(([, n]) => n.forEach(w => { freq[w] = (freq[w] || 0) + 1; }));
+    const total = Math.max(2, N.length), memo = {}, match = w => { if (w in memo) return memo[w]; let b = null; T.forEach(t => { if (NOT.has(t) && !(t === w && P[0] === t)) return; const k = near(t, w); if (k && (!b || k > b[1])) b = [t, k]; }); return memo[w] = b; };
+    const L = []; N.forEach(([c, n]) => { let s = 0, miss = 0; const used = new Set(); n.forEach((w, i) => { const v = Math.log(1 + total / freq[w]), m = w.length > 1 && match(w); if (m) { s += v * m[1] * (i ? 1 : 1.25); used.add(m[0]); P.forEach((w, i) => { if (P[i + 1] && w + P[i + 1] === m[0]) used.add(w).add(P[i + 1]); }); } else miss += v; }); if (s > 0) L.push({ c, s: s - miss * .12, used, top: s }); });
+    L.sort((a, b) => b.s - a.s || closed(a.c.status) - closed(b.c.status) || b.c.updatedAt - a.c.updatedAt); const a = L[0]; if (!a || a.top < Math.min(1.6, Math.log(1 + total) * .5)) return { list: [], sure: false, used: new Set() };
+    const same = L.filter(x => x.s > a.s * .85); return { list: same.slice(0, 6).map(x => x.c), sure: same.length === 1, used: a.used };
+  }
+  function typed(text, cur) {
+    const raw = one(text).replace(/\b(tom+or+ow|tmrw|tmr|tmw)\b/gi, 'tomorrow'); if (raw.length < 3) return null; const low = raw.toLowerCase().replace(/’/g, "'"), W = whoIn(raw), w0 = parts(raw)[0], says = SAID.some(x => { const m = low.match(x[1]); return m && m.index < 2; }) || FILL.has(w0) || NOT.has(w0), here = !W.list.length && says && cur ? client(cur) : null, d = dateIn(low);
+    let to = (SAID.find(x => x[1].test(low)) || [])[0] || '', time = d ? d.time : ''; if (!time && d) time = /\bmorning\b/.test(low) ? '10:30' : /\bafternoon\b/.test(low) ? '15:00' : /\b(evening|night)\b/.test(low) ? '18:00' : '';
+    let up = to === 'noanswer' ? 0 : to ? 1 : null;
+    if (to === 'noanswer' && d) to = 'followup';
+    else if ((to === 'contacted' || !to) && (d || /\b(call ?back|follow ?up|call (?:him |her |them )?(?:later|again|after))\b/.test(low))) { to = 'followup'; up = 1; }
+    const first = W.used, note = raw.split(/[,;.]+(?=\s|$)|\s+(?:and|then|but)\s+/i).map(p => {
+      let q = ' ' + p.replace(/’/g, "'") + ' '; SAID.forEach(x => { q = q.replace(new RegExp(x[1].source, 'gi'), ' '); });
+      const w = q.trim().split(/\s+/).filter(Boolean), clean = x => parts(x)[0] || ''; let i = 0; while (i < w.length && (first.has(clean(w[i])) || !clean(w[i]))) { first.delete(clean(w[i])); i++; }
+      let left = w.slice(i), k = 0, day = 0; while (k < left.length && (FILL.has(clean(left[k])) || /^\d/.test(clean(left[k])) || !clean(left[k]))) { if (WHEN.test(clean(left[k]))) day = k + 1; k++; } left = left.slice(day); return left.every(x => FILL.has(clean(x)) || /^\d/.test(clean(x)) || !clean(x)) ? '' : left.join(' ');
+    }).filter(Boolean).join(', ');
+    return { client: here || W.list[0] || null, list: W.list, sure: !!here || W.sure, here: !!here, to: to || (note || W.list.length ? 'contacted' : ''), up, day: d ? d.day : 0, time, won: !!((here || W.list[0]) && (here || W.list[0]).status === 'accepted' && !['meeting', 'rejected', 'accepted'].includes(to)), note: note ? note[0].toUpperCase() + note.slice(1) : '' };
   }
 
   /* ---------- the week ---------- */
@@ -612,14 +719,14 @@
   function week(start) {
     const from = S.settings.statsFrom || 0, days = [0, 1, 2, 3, 4, 5, 6].map(i => { const d = new Date(start); d.setDate(d.getDate() + i); return d.getTime(); }), e = new Date(start); e.setDate(e.getDate() + 7); const end = e.getTime();
     const inW = t => t >= start && t < end && t >= from, calls = S.calls.filter(x => !x.off && inW(x.at)), moved = k => S.clients.filter(c => c.history.some(h => h.to === k && !h.auto && h.from !== k && inW(h.at))).length;
-    return { days: days.map(d => ({ at: d, n: calls.filter(x => sameDay(x.at, d)).length })), calls: calls.length, spoke: calls.filter(x => x.k !== 'notcontacted').length, meetings: moved('meeting'), won: moved('accepted'), money: S.projects.reduce((a, p) => a + p.payments.filter(x => x.at >= start && x.at < end).reduce((b, x) => b + x.amount, 0), 0) };
+    return { days: days.map(d => ({ at: d, n: calls.filter(x => sameDay(x.at, d)).length })), calls: calls.length, spoke: calls.filter(x => x.k !== 'notcontacted').length, meetings: moved('meeting'), won: moved('accepted'), money: moneyIn(start, end) };
   }
   /* everything Analytics shows for one stretch of time: results of the calls (also day by day), meetings, clients won, money */
   function span(start, end) {
     const from = Math.max(start, S.settings.statsFrom || 0), inS = t => t >= from && t < end, L = S.calls.filter(x => !x.off && inS(x.at)), res = Object.fromEntries(STATUSES.slice(1).map(s => [s.k, 0])), days = {};
     L.forEach(x => { if (!(x.k in res)) return; res[x.k]++; const d = new Date(x.at).setHours(0, 0, 0, 0); (days[d] = days[d] || {})[x.k] = (days[d][x.k] || 0) + 1; });
     const moved = k => S.clients.filter(c => c.history.some(h => h.to === k && !h.auto && h.from !== k && inS(h.at))).length;
-    return { calls: Object.values(res).reduce((a, b) => a + b, 0), res, days, meetings: moved('meeting'), won: moved('accepted'), money: S.projects.reduce((a, p) => a + p.payments.filter(x => x.at >= start && x.at < end).reduce((b, x) => b + x.amount, 0), 0) };
+    return { calls: Object.values(res).reduce((a, b) => a + b, 0), res, days, meetings: moved('meeting'), won: moved('accepted'), money: moneyIn(start, end) };
   }
   /* pick-ups and interest for every two hours of the day, last 60 days */
   function hours() {
@@ -642,13 +749,11 @@
   /* today at a glance: the morning plan */
   function today() {
     const end = new Date().setHours(23, 59, 59, 999), Q = callQueue();
-    return { meetings: S.followups.filter(f => !f.done && f.channel === 'Meeting' && sameDay(f.due, Date.now()) && client(f.clientId)).length, backs: Q.filter(q => q.f && q.f.channel !== 'Meeting').length + Q.filter(q => !q.f && q.c.retryAt).length, leads: S.clients.filter(c => c.status === 'new').length, msgs: S.msgs.filter(m => m.state === 'ready' && m.at <= end).length, late: lateCalls(new Date().setHours(0, 0, 0, 0)).length, pay: payDue().length };
+    return { meetings: S.followups.filter(f => !f.done && f.channel === 'Meeting' && sameDay(f.due, Date.now()) && client(f.clientId)).length, backs: Q.filter(q => q.f && q.f.channel !== 'Meeting').length + Q.filter(q => !q.f && q.c.retryAt).length, leads: S.clients.filter(c => c.status === 'new').length, msgs: S.msgs.filter(m => m.state === 'ready' && m.at <= end).length, late: lateCalls(new Date().setHours(0, 0, 0, 0)).length };
   }
 
   /* ---------- only the server calls these (srv) ---------- */
   const tail = p => { const d = dial(p); return d ? d.slice(-10) : ''; };
-  const join2 = (a, b) => [a, b].filter(Boolean).join('. ');
-  const dealProject = q => S.projects.filter(p => p.clientId === q.clientId && p.stage < 4).sort((a, b) => b.at - a.at)[0] || null;
   const srv = {
     /* follow-up lines to write now: { id, facts }. Without any facts, or when it failed 4 times, the standard line goes out. */
     toWrite(id, on) {
@@ -670,40 +775,6 @@
       const c = addClient({ name: nm, phone, email: t(d.email, 160), contact: t(d.contact, 120), service: LISTS.services.includes(d.service) ? d.service : 'Website', notes: msg, status: 'new', source: 'Website form' });
       did(`New lead from your website: ${c.name}`, msg || c.phone, c.id); emit(); return { ok: true, id: c.id, name: c.name };
     },
-    /* a client picked a time on /book. d: { at, c (their link), name, phone, note }. busy comes from Google */
-    book(d, busy) {
-      const now = Date.now(), len = +S.settings.book.len || 30, mine = d.c && S.clients.find(c => c.bt === d.c), t = (v, n) => one(v).slice(0, n);
-      let c = mine; const phone = t(d.phone, 40);
-      if (!c) {
-        S.bookTimes = (S.bookTimes || []).filter(x => now - x < HOUR); if (S.bookTimes.length >= 12) return { ok: false, why: 'busy' };
-        if (!dial(phone) || !t(d.name, 120)) return { ok: false, why: 'phone' };
-        c = S.clients.find(c => tail(c.phone) === tail(phone));
-        if (c && openFus(c.id).some(f => f.channel === 'Meeting' && f.due > now)) return { ok: false, why: 'has' };   // only their own link can move a meeting
-        S.bookTimes.push(now);
-      }
-      const old = c && openFus(c.id).find(f => f.channel === 'Meeting'); if (old) old.done = true;   // their own old time is free again
-      const free = slots(busy, now).some(x => x.at.includes(+d.at)); if (old) old.done = false;
-      if (!free) return { ok: false, why: 'taken' };
-      const fresh = !c; if (fresh) { c = addClient({ name: t(d.name, 120), phone, status: 'new', source: 'Booking link' }); c.bt = d.bt; }
-      if (c.status === 'rejected') move(c, 'contacted', 'me');
-      openFus(c.id).forEach(f => closeFu(f, f.channel === 'Meeting' ? 'Moved by the client' : 'Booked a meeting'));
-      addFollowup({ clientId: c.id, due: +d.at, channel: 'Meeting', owner: 'me', mins: len, note: join2('Booked by the client', t(d.note, 300)) }, true);
-      const m = S.msgs.find(m => m.id === 'book_' + c.id); if (m && m.state === 'ready') m.state = 'stopped', m.doneAt = now;
-      did(`${c.name} ${old ? 'moved the meeting' : 'booked a meeting'}`, when(+d.at), c.id); emit();
-      return { ok: true, id: c.id, name: c.name, moved: !!old, c: mine || fresh ? c.bt : '' };
-    },
-    /* the client's own page. Each step can be sent twice without harm */
-    dealApprove(q) {
-      const c = client(q.clientId); if (!c || q.ok) return { ok: !!c };
-      q.ok = Date.now(); if (c.status !== 'accepted') { move(c, 'accepted', 'me'); openFus(c.id).filter(f => f.channel !== 'Meeting').forEach(f => closeFu(f, 'Quote approved')); }
-      startProject(c); const p = dealProject(q); if (p && !p.payments.length) Object.assign(p, { service: q.service, total: q.price, adv: q.advance });
-      if (p) delete p.auto; log(c.id, 'me', 'note', `Quote ${q.no} approved by the client.`); did(`${c.name} approved the quote`, inrFull(q.price), c.id); if (p) kick(p); emit(); return { ok: true, name: c.name, first: true };
-    },
-    dealClaim(p) { if (p.claim || paid(p) >= advance(p)) return { ok: true }; p.claim = Date.now(); log(p.clientId, 'me', 'note', 'The client says the advance is paid.'); emit(); return { ok: true, first: true }; },
-    dealInfo(p, x) { const first = !p.info; p.info = { at: Date.now(), services: String(x.services || '').trim().slice(0, 4000), address: String(x.address || '').trim().slice(0, 1000) }; if (first) { log(p.clientId, 'me', 'note', 'The client sent the project details.'); did(`Details received from ${client(p.clientId).name}`, p.service, p.clientId); } kick(p); emit(); return { ok: true, first, started: !!p.started }; },
-    dealFile(p, f) { p.files = (p.files || []).filter(x => x.id !== f.id); if (p.files.length >= 15) return { ok: false }; p.files.push(f); emit(); return { ok: true }; },
-    dealPaid(p, id, amount) { if (p.payments.some(x => x.id === id)) return { ok: true }; addPayment(p.id, { id, amount }); did(`Payment received from ${(client(p.clientId) || {}).name || ''}`, inrFull(amount), p.clientId); return { ok: true, first: true }; },
-    dealProject, word: (v, n) => one(v).slice(0, n),
     sentText(from, id, text) { const c = client(id); S.replies.push({ id: uid('o'), out: 1, done: 1, from, clientId: c ? c.id : '', name: '', text, at: Date.now() }); trimReplies(); settleThread(c ? c.id : from); if (c) log(c.id, 'me', 'message', 'WhatsApp reply: ' + text); emit(); },
     /* takes the messages that are due, so no other run can send them too */
     claim(id, kinds) {
@@ -716,7 +787,7 @@
       L.forEach(m => { m.state = 'sending'; m.claimed = now; }); return L.map(m => ({ id: m.id, kind: m.kind, vars: m.vars, to: to(m), text: text(m) ? msgText(m) : '', ok: kinds.includes(m.kind) }));
     },
     /* messages waiting for your tap that you haven't been told about */
-    tell() { const now = Date.now(); sweep(); const L = awake(now) ? S.msgs.filter(m => m.state === 'ready' && !m.told && m.at <= now && !waiting(m) && ['day', 'soon', 'follow'].includes(m.kind)) : []; L.forEach(m => { m.told = 1; }); return L.map(m => ({ name: client(m.clientId).name, what: TEMPLATES[m.kind].n })); },
+    tell() { const now = Date.now(); sweep(); const L = awake(now) ? S.msgs.filter(m => m.state === 'ready' && !m.told && m.at <= now && !waiting(m) && ['day', 'soon', 'follow', 'refer'].includes(m.kind)) : []; L.forEach(m => { m.told = 1; }); return L.map(m => ({ name: client(m.clientId).name, what: TEMPLATES[m.kind].n })); },
     settle(R) { R.forEach(r => { const m = S.msgs.find(m => m.id === r.id); if (!m || m.state !== 'sending') return; if (r.ok) { m.wa = r.wa; sentMsg(m, 'auto'); } else { m.err = r.err;
       /* surely not sent, and it may work later: Pulse tries again by itself, up to 5 times */
       if (r.again && (m.tries || 0) < 5) { m.state = 'ready'; m.hold = Date.now() + r.again; m.tries = (m.tries || 0) + 1; } else { m.state = 'failed'; m.doneAt = Date.now(); } } }); emit(); },
@@ -731,6 +802,7 @@
       if (S.replies.some(r => r.id === x.id) || S.hide.includes(x.from)) return null;
       const c = S.clients.find(c => tail(c.phone) && tail(c.phone) === tail('+' + x.from)), text = String(x.text || '').slice(0, 2000);
       S.replies.push({ id: x.id, from: x.from, clientId: c ? c.id : '', name: c ? c.name : one(x.name).slice(0, 80), text, at: +x.at || Date.now() }); trimReplies();
+      if (c && c.askedRef && Date.now() - c.askedRef < 30 * DAY) referred(c, text);
       if (c) { log(c.id, 'me', 'message', 'They replied: ' + text); const had = openFus(c.id).some(f => kindOf(f) === 'msg'); if (/^\s*(stop|unsubscribe|remove me)\b/i.test(text)) { c.noMsg = 1; log(c.id, 'me', 'note', 'Asked for no more messages.'); openFus(c.id).filter(f => f.channel === 'WhatsApp').forEach(f => closeFu(f, 'Asked for no more messages')); } const m = S.msgs.find(m => m.id === 'missed_' + c.id); if (m && m.state === 'ready') m.state = 'stopped'; if (had) theyReplied(c.id, text, true); }
       emit(); return { name: c ? c.name : one(x.name) || '+' + x.from, text };
     }
@@ -787,17 +859,31 @@
     if (h >= j.quietFrom && j.quietFrom > j.quietTo) d.setDate(d.getDate() + 1);
     d.setHours(j.quietTo, 0, 0, 0); return d.getTime();
   }
+  /* "after Pongal", "before Diwali". The dates that move each year are listed for the years known so far; the screen always shows the date. */
+  const FEST = [[/new year/, '01-01'], [/pongal|sankranti|sankranthi/, '01-14', '01-17'], [/republic day/, '01-26'], [/independence day/, '08-15'], [/christmas|xmas/, '12-25'],
+    [/holi/, '2027-03-22'], [/ugadi|yugadi/, '2027-04-07'], [/ganesha?( chaturthi| festival)?|ganpati/, '2027-09-04'], [/dasara|dussehra|dasera/, '2027-10-09'], [/diwali|deepavali/, '2027-10-29']];
+  function festival(s, t0) {
+    for (const [re, a, z] of FEST) {
+      const m = s.match(new RegExp('\\b(after|post|before|by|on|until|till) (?:the )?(?:' + re.source + ')\\b')); if (!m) continue;
+      const day = (md, y) => new Date((md.length > 5 ? md : y + '-' + md) + 'T00:00'), end = y => day(z || a, y);
+      let y = t0.getFullYear(); if (a.length < 6 && end(y) < t0) y++; if (end(y) < t0) return null;
+      const d = /after|post/.test(m[1]) ? end(y) : day(a, y); if (/after|post/.test(m[1])) d.setDate(d.getDate() + 1); if (m[1] === 'before') d.setDate(d.getDate() - 1);
+      return d < t0 ? null : /after|post/.test(m[1]) ? new Date(workday(d.getTime())) : d;
+    }
+    return null;
+  }
   /* the day somebody means in a note: "call in another week", "after 2 weeks", "on 5 Jan", "next Monday at 4 pm".
      Returns { day (midnight), time: 'HH:MM' or '' } or null. Only a suggestion: the screen always shows the date before it is saved. */
-  function dateIn(text) {
+  function dateIn(text, base) {
     const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, twenty: 20, thirty: 30 }, MON = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' '), DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
     const s = ' ' + String(text || '').toLowerCase().replace(/\b(a )?couple( of)?\b/g, '2').replace(/\b(a )?few\b/g, '3').replace(new RegExp('\\b(' + Object.keys(NUM).join('|') + ')\\b', 'g'), w => NUM[w]).replace(/\b(another|next|a|an) (?=(week|month)\b)/g, '1 ') + ' ';
-    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const t0 = base ? new Date(base) : new Date(); t0.setHours(0, 0, 0, 0);
     const add = n => { const d = new Date(t0); d.setDate(d.getDate() + n); return d; };
     const on = (d, m, y) => { const x = new Date(y, m, d); return x.getMonth() === m && x.getDate() === d ? x : null; };
     const next = (d, m) => { const x = on(d, m, t0.getFullYear()); return x && x < t0 ? on(d, m, t0.getFullYear() + 1) : x; };
-    let m, r = null;
-    if ((m = s.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (' + MON.join('|') + ')[a-z]*\\b')))) r = next(+m[1], MON.indexOf(m[2]));
+    let m, r = festival(s, t0);
+    if (r) { /* found */ }
+    else if ((m = s.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (' + MON.join('|') + ')[a-z]*\\b')))) r = next(+m[1], MON.indexOf(m[2]));
     else if ((m = s.match(new RegExp('\\b(' + MON.join('|') + ')[a-z]* (\\d{1,2})(?:st|nd|rd|th)?\\b(?!:)')))) r = next(+m[2], MON.indexOf(m[1]));
     else if ((m = s.match(/\b(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\b/)) && m[0] !== '24/7') r = next(+m[1], m[2] - 1);
     else if (/\bday after tomorrow\b/.test(s)) r = add(2);
@@ -887,8 +973,7 @@
     S.clients.filter(c => t - c.createdAt < DAY && c.status === 'new').forEach(c => out.push({ id: 'nl_' + c.id, kind: 'warn', tag: 'New lead', at: c.createdAt, clientId: c.id, text: `<b>${esc(c.name)}</b>, ${esc(c.category)}, ${inr(c.value)}. Not called yet.` }));
     S.activity.filter(a => a.by === 'jarvis' && t - a.at < DAY && a.type !== 'created').forEach(a => { const c = client(a.clientId); if (c) out.push({ id: 'jv_' + a.id, kind: 'pos', tag: 'Jarvis', at: a.at, clientId: c.id, text: `<b>${esc(c.name)}</b>: ${esc(a.text)}` }); });
     S.replies.filter(r => !r.done).forEach(r => out.push({ id: 're_' + r.id, kind: 'pos', tag: 'Reply', at: r.at, clientId: r.clientId, text: `<b>${esc(r.name || '+' + r.from)}</b>: ${esc(r.text.slice(0, 120))}` }));
-    payDue().forEach(p => out.push({ id: 'pd_' + p.id + p.payBy, kind: p.payBy < t ? 'neg' : 'warn', tag: 'Payment', at: p.payBy, clientId: p.clientId, text: `<b>${esc(client(p.clientId).name)}</b>: ${inrFull(nextPay(p))} due ${date(p.payBy)}.` }));
-    const rank = { Reply: 0, 'Needs you': 0, Payment: 1, Overdue: 1, 'Due soon': 2, 'New lead': 3, Jarvis: 4 };
+    const rank = { Reply: 0, 'Needs you': 0, Overdue: 1, 'Due soon': 2, 'New lead': 3, Jarvis: 4 };
     return out.sort((a, b) => rank[a.tag] - rank[b.tag] || b.at - a.at).map(a => Object.assign(a, { read: !!S.read[a.id] }));
   }
 
@@ -900,14 +985,15 @@
     S.clients.forEach(c => c.history.forEach(h => { if (h.at >= from && !h.auto && h.to in moves) moves[h.to]++; }));
     return { total: S.clients.length, by, moves, calls: S.calls.filter(x => !x.off && x.at >= from).length };
   }
-  /* Who to call now: follow-ups due today or earlier (a meeting shows up once its time has passed, to ask how it went), then new, then not contacted. "No answer" goes to the end. */
+  /* Who to call now. With "best first" the hot ones lead; otherwise by date: follow-ups due today or earlier (a meeting shows up once its time has passed, to ask how it went), then new, then not contacted. "No answer" goes to the end. */
   function callQueue() {
-    const now = Date.now(), end = new Date().setHours(23, 59, 59, 999), next = {}, tried = {}, msg = {};
+    const now = Date.now(), end = new Date().setHours(23, 59, 59, 999), next = {}, tried = {}, msg = {}, W = wordsOf(), best = (W.now = goodNow(), S.settings.auto.best), tier = q => best && q.hot.v === 3 ? 0 : q.f ? 1 : q.c.retryAt ? 2 : 3;
     S.followups.forEach(f => { if (!f.done && kindOf(f) === 'msg') msg[f.clientId] = 1; else if (!f.done && (!next[f.clientId] || f.due < next[f.clientId].due)) next[f.clientId] = f; });
     S.calls.forEach(x => { if (sameDay(x.at, now) && x.k === 'notcontacted') tried[x.clientId] = x.at; });
     return S.clients.filter(c => !closed(c.status)).map(c => ({ c, f: next[c.id] || null }))
-      .filter(q => (q.f ? q.f.due <= (q.f.channel === 'Meeting' ? now : end) : !msg[q.c.id] && (q.c.status === 'new' || q.c.status === 'notcontacted') && !(S.settings.auto.retry && (spent(q.c) || q.c.retryAt > end))))
-      .sort((a, b) => (tried[a.c.id] || 0) - (tried[b.c.id] || 0) || (a.f ? 0 : a.c.retryAt ? 1 : 2) - (b.f ? 0 : b.c.retryAt ? 1 : 2) || (a.f ? a.f.due - b.f.due : ORDER[a.c.status] - ORDER[b.c.status] || b.c.createdAt - a.c.createdAt));
+      .filter(q => (q.f ? q.f.channel !== 'Meeting' && q.f.due <= end : !msg[q.c.id] && (q.c.status === 'new' || q.c.status === 'notcontacted') && !(S.settings.auto.retry && (spent(q.c) || q.c.retryAt > end))))
+      .map(q => Object.assign(q, { hot: heat(q.c, q.f, W) }))
+      .sort((a, b) => (tried[a.c.id] || 0) - (tried[b.c.id] || 0) || tier(a) - tier(b) || (best && (a.f || a.hot.v === 3) ? b.hot.n - a.hot.n : 0) || (a.f ? a.f.due - b.f.due : ORDER[a.c.status] - ORDER[b.c.status] || b.c.createdAt - a.c.createdAt));
   }
 
   /* ---------- Jarvis bridge ----------
@@ -1013,7 +1099,8 @@
 
   /* ---------- operations: the only way state changes. Same code runs in the browser and on the server. ---------- */
   const OPS = { logCall, undoLast, setPicked, countCalls, adoptFollowups, addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset, importClients,
-    setKind, theyReplied, spread, undoSpread, dropLead, tryAgain, queueMsg, msgSent, msgBack, msgStop, msgEdit, noMessages, replyRead, jarvisOff, addProject, updateProject, addPayment, removePayment, deleteProject, saveQuote, callResult, replyStep, hideNumber, addLeads, leadArea, dropLeads, dealOk, haveInfo };
+    setKind, theyReplied, spread, undoSpread, dropLead, tryAgain, queueMsg, msgSent, msgBack, msgStop, msgEdit, noMessages, replyRead, jarvisOff, replyStep, hideNumber,
+    addIncome, removeIncome, meetingDone, keepPromise, planAll, undoPlanAll, saidWorked, addNote };
   function applyOp(nm, args) {
     if (!Object.prototype.hasOwnProperty.call(OPS, nm)) throw new Error('Unknown operation ' + nm);
     return OPS[nm].apply(null, Array.isArray(args) ? args : []);
@@ -1023,7 +1110,8 @@
     STATUSES, ORDER, LISTS, closed, spoke, texts, dated, dupFinder, dial, strays, callQueue, callsToday, DAY, HOUR, esc, inr, inrFull, time, date, when, rel, sameDay, name,
     get state() { return S; }, on: f => (subs.add(f), () => subs.delete(f)),
     client, clients, followups, nextFollowup, activity, alerts, stats,
-    BRAND, reach, unwritten, waiting, kindOf, line, dateIn, TEMPLATES, STAGES, PLANS, SITE, RESULTS, retryTime, workday, threads, suggest, slots, deal, advance, lastQuote, off, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, span, hours, goal, monday, bestTime, today, ampm, srv,
+    BRAND, reach, unwritten, waiting, kindOf, line, dateIn, TEMPLATES, SITE, retryTime, workday, threads, suggest, off, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, week, span, hours, goal, monday, bestTime, today, ampm, srv,
+    TYPES, typeOf, sample, sampleLine, brief, heat, wordsOf, promises, forgotten, planDays, typed, sheet, months, moneyIn,
     jarvis: { queue: jarvisQueue }, exportAll, blank,
     applyOp, OPS: Object.keys(OPS),
     _set(state) { S = state; normalize(); },

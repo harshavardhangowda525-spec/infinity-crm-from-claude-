@@ -5,9 +5,8 @@
 </head><body>
 <div class="wrap">
 <header id="shell"></header>
-<div class="ph"><div class="head"><h1>Today’s calls</h1><p id="sub"></p></div><div class="sp"></div><a class="btn pri" href="/call">Start fast calls</a><a class="btn" id="importCta" href="/clients?import" hidden>Import clients from your old CRM</a></div>
-<section class="card made" id="made"></section>
-<div class="grid g12 top2" id="dayG"><section class="card s8" id="dayC"></section><section class="card s4 dark" id="old" hidden></section></div>
+<div class="ph"><div class="head"><h1 id="hi">Today</h1><p id="sub"></p></div><div class="sp"></div><a class="btn" id="importCta" href="/clients?import" hidden>Import clients from your old CRM</a></div>
+<form class="card cmd" id="cmd"><label class="vh" for="say">Type what happened</label><input id="say" maxlength="400" autocomplete="off" placeholder="Type what happened: asha dental picked up, wants price, call after pongal"><button class="btn pri">Save it</button><div id="got" role="status"></div></form>
 <div class="grid g12 top2">
   <section class="card s7 call" id="call">
     <div class="qt" id="qtabs" role="group" aria-label="Who to call"></div>
@@ -15,8 +14,15 @@
     <form class="qa" id="qa"><label for="qa-n">Add a new lead</label><div class="row"><input class="in" id="qa-n" placeholder="Name" maxlength="120" autocomplete="off"><input class="in" id="qa-p" type="tel" placeholder="Phone" aria-label="Phone" maxlength="40" autocomplete="off"><button class="btn pri">Add</button></div></form>
     <div id="leads"></div>
   </section>
-  <section class="card s5"><div class="ch"><div><h3>Meetings booked</h3><p>Soonest first</p></div><a class="mini lnkb" href="/clients?status=meeting" id="allMt"></a></div><ul class="tl fl2" id="mts" style="margin-bottom:22px"></ul><div class="ch fuh k-c"><div><h3>Follow-ups to call</h3><p>You ring these</p></div><a class="mini lnkb" href="/clients?status=followup&by=call" id="seeC"></a></div><ul class="tl fl2" id="fuC" style="margin-bottom:22px"></ul><div class="ch fuh k-m"><div><h3>Follow-ups to message</h3><p id="fuMp"></p></div><a class="mini lnkb" href="/clients?status=followup&by=msg" id="seeM"></a></div><ul class="tl fl2" id="fuM"></ul></section>
+  <div class="s5 rcol"><div id="meetNow"></div><section class="card" id="prom"></section><section class="card" id="forg" hidden></section>
 </div>
+</div>
+<div class="grid g12 top2"><section class="card s4"><div class="ch"><div><h3>Meetings booked</h3><p>Soonest first</p></div><a class="mini lnkb" href="/clients?status=meeting" id="allMt"></a></div><ul class="tl fl2" id="mts"></ul></section>
+<section class="card s4"><div class="ch fuh k-c"><div><h3>Follow-ups to call</h3><p>You ring these</p></div><a class="mini lnkb" href="/clients?status=followup&by=call" id="seeC"></a></div><ul class="tl fl2" id="fuC"></ul></section>
+<section class="card s4"><div class="ch fuh k-m"><div><h3>Follow-ups to message</h3><p id="fuMp"></p></div><a class="mini lnkb" href="/clients?status=followup&by=msg" id="seeM"></a></div><ul class="tl fl2" id="fuM"></ul></section>
+</div>
+<section class="card made" id="made"></section>
+<div class="grid g12 top2" id="dayG"><section class="card s8" id="dayC"></section><section class="card s4 dark" id="old" hidden></section></div>
 <div class="grid g12 top2"><section class="card s7"><div class="ch"><div><h3>Needs you</h3><p>Only the things Pulse can’t decide</p></div></div><div id="need"></div></section><section class="card s5"><div class="ch"><div><h3>Done for you</h3><p>What Pulse did since yesterday</p></div></div><div id="did"></div></section></div>
 <div class="strip" id="strip"></div>
 <section class="card">
@@ -48,17 +54,52 @@ function plan(){
  if(show)$('#old').innerHTML=late>0?`<p>Old call-backs</p><h2>${late} ${n(late,'is','are')} waiting</h2><p>Pulse can spread them over the next days, ${A.perDay} a day, and do the same each morning for any you miss.</p><button class="btn lime" data-act="spread">Spread them out</button>`:`<p>Old call-backs</p><h2>All spread out</h2><p>${up.n} moved, the last on ${S.date(up.until)}.</p><button class="btn lime" data-act="unspread">Undo</button>`;
  const jv=S.followups({owner:'jarvis',done:false}).length,N=[];
  S.state.replies.filter(r=>!r.done).slice(-4).reverse().forEach(r=>N.push(li(esc(r.name||'+'+r.from)+' replied','“'+esc(r.text.slice(0,90))+'”','<a class="btn pri" href="/messages">Reply</a>')));
- S.payDue().slice(0,4).forEach(p=>N.push(li(esc(S.client(p.clientId).name),S.inrFull(S.nextPay(p))+' due '+S.date(p.payBy),'<a class="btn" href="/projects">Open</a>')));
  if(jv&&S.state.settings.jarvis.linked)N.push(li(`${jv} ${n(jv,'follow-up is','follow-ups are')} waiting for Jarvis`,'If Jarvis isn’t working, nobody will do these',`<button class="btn" data-act="jarvis">Give them to me</button>`));
  const R=S.noReply();R.slice(0,5).forEach(c=>N.push(li(`<button data-c="${c.id}">${esc(c.name)}</button>`,`No answer ${c.tries} times`,`<span class="row"><button class="btn" data-act="drop" data-v="${c.id}">Drop</button><button class="btn" data-act="again" data-v="${c.id}">Try again</button></span>`)));
  $('#need').innerHTML=N.join('')+(R.length>5?`<p class="hint">and ${R.length-5} more that never answered</p>`:'')||'<p class="empty">Nothing right now</p>';
  const from=Shell.midnight(-1),tries=S.clients().filter(c=>c.retrySet>=from&&(c.retryAt||S.nextFollowup(c.id))).length,D=S.state.did.filter(d=>d.at>=from).slice(-6).reverse().map(d=>li(esc(d.t),esc(d.s.slice(0,110))));
+ const since=k=>S.state.msgs.filter(m=>k(m)&&(m.doneAt||m.at)>=from&&['ready','sending','sent'].includes(m.state)).length,smp=since(m=>m.smp),ref=since(m=>m.kind==='refer'&&m.state==='sent');
+ if(ref)D.unshift(li(`Asked ${ref} happy ${n(ref,'client','clients')} for a referral`,'Once per client'));
+ if(smp)D.unshift(li(`Added the right sample to ${smp} ${n(smp,'message','messages')}`,'From your links in Automations'));
  if(tries)D.unshift(li(`Planned the next try for ${tries} “No answer” ${n(tries,'client','clients')}`,'A few days later, at another time'));
  $('#did').innerHTML=D.join('')||'<p class="empty">Nothing yet</p>';
 }
+/* meetings about to start or just over, what you promised, clients without a date */
+const TAG={3:['r','Hot'],2:['y','Warm'],1:['b','Cold']},tag=h=>`<span class="tag ${TAG[h.v][0]}">${TAG[h.v][1]}</span>`;
+let kept=[],showAll=false;   // promises ticked just now stay on screen, so a wrong tap can be undone
+function side(){
+ const now=Date.now(),M=S.followups({done:false}).filter(f=>f.channel==='Meeting'&&f.due-now<S.HOUR&&S.client(f.clientId)).sort((a,b)=>a.due-b.due),n=(x,a,b)=>x===1?a:b;
+ $('#meetNow').innerHTML=M.slice(0,3).map(f=>{const c=S.client(f.clientId),past=f.due<=now;return `<section class="card mtc"><h3>${past?'Meeting was '+(f.due<Shell.midnight()?S.date(f.due)+', ':'at ')+S.ampm(f.due):'Meeting at '+S.ampm(f.due)}</h3><p>${esc(c.name)}. ${past?'How did it go?':'Your one-page sheet is ready.'}</p><button class="btn pri" data-sheet="${c.id}">${past?'Say how it went':'Open the sheet'}</button></section>`}).join('');
+ const P=S.promises(),L=P.concat(kept.filter(k=>!P.some(p=>p.id===k.id)&&S.client(k.clientId)&&S.state.kept[k.id])).sort((a,b)=>a.due-b.due||(a.id<b.id?-1:1));
+ $('#prom').innerHTML=`<div class="ch"><div><h3>You promised</h3><p>${P.length?P.length+' left, from your own notes':L.length?'All kept. Nothing left.':'You owe nobody anything'}</p></div></div>${L.slice(0,showAll?99:5).map(p=>{const on=!!S.state.kept[p.id],late=p.due<=Shell.midnight();return `<div class="it ${on?'off':''}"><button class="tick" role="checkbox" aria-checked="${on}" aria-label="${esc(p.n+', '+S.client(p.clientId).name)}" data-kept="${esc(p.id)}"></button><div><b>${esc(p.n)}</b><small><button data-c="${p.clientId}">${esc(S.client(p.clientId).name)}</button>. Your note: “${esc(p.note.length>90?p.note.slice(0,90)+'…':p.note)}”</small></div><span class="tag ${late?'o':''}">${p.due<Shell.midnight()?'Today':Shell.dayName(p.due)}</span></div>`}).join('')}${L.length>5&&!showAll?`<button class="lnk" id="pAll">See all ${L.length}</button>`:''}`;
+ const F=S.forgotten().length,u=S.state.planned,done=!F&&u&&Date.now()-u.at<S.DAY,box=$('#forg');box.hidden=!F&&!done;if(box.hidden)return;
+ const D=S.planDays(F),mx=Math.max(1,...D.map(d=>d.n+d.add));
+ box.innerHTML=`<h3>${done?`All ${u.n} have a date now`:`${F} ${n(F,'client has','clients have')} nothing planned`}</h3><p>${done?`The last one is on ${S.date(u.until)}. They are on your call list on those days.`:'You spoke to them, but there is no next date. Pulse can spread them over your next days.'}</p><div class="fbar" aria-hidden="true">${D.map(d=>`<div><b>${d.n+d.add}</b><i style="height:${Math.round((d.n+d.add)/mx*70)}px;background:linear-gradient(to top,#15132e ${d.n/(d.n+d.add||1)*100}%,#f0673a 0)"></i>${new Date(d.at).toLocaleDateString('en-IN',{weekday:'short'})}</div>`).join('')}</div><div class="row"><button class="btn pri" data-act="${done?'unplan':'planall'}">${done?'Undo':'Plan them all'}</button><small>Never more than ${S.state.settings.auto.perDay} calls a day</small></div>`;
+}
+/* type it once: shows what Pulse understood before anything is saved */
+let who=null,seen='',curId=null;
+const NAME={noanswer:'Didn’t pick up',contacted:'Picked up',followup:'Picked up',meeting:'Picked up',accepted:'Picked up. They said yes',rejected:'They said no'};
+function read(){const t=$('#say').value;if(t!==seen){seen=t;who=null}const r=S.typed(t,curId);if(r&&who){const c=S.client(who);if(c){r.client=c;r.sure=true;r.won=c.status==='accepted'&&!['meeting','rejected','accepted'].includes(r.to)}}return r}
+function got(){const r=read(),b=$('#got');if(!r){b.innerHTML='';return}
+ const c=r.sure&&r.client,when=r.day?Shell.longDay(r.day)+(r.time?', '+S.ampm(new Date(r.day).setHours(...r.time.split(':'))):''):'',pick=!c&&(r.list.length?r.list:[]),R=c&&S.reach(c),cur=curId&&S.client(curId);
+ b.innerHTML=`<p class="hint">Pulse understood</p><dl><div><dt>Client</dt><dd>${c?esc(c.name)+(c.status==='new'?'':' '+Shell.stPill(c.status)):pick.length?`Which one? <span class="chips">${pick.map(x=>`<button type="button" data-who="${x.id}">${esc(x.name)}</button>`).join('')}</span>`:`I can’t find this name. ${cur?`<span class="chips"><button type="button" data-who="${cur.id}">Use ${esc(cur.name)}</button></span>`:''}`}</dd></div>${r.won?`<div><dt>Saves</dt><dd>A note. They already said yes, so the status stays Accepted.</dd></div>`:`<div><dt>Call</dt><dd>${r.up===0?'Didn’t pick up':NAME[r.to]||'Picked up'}</dd></div>${r.to==='meeting'?`<div><dt>Meeting</dt><dd>${when&&r.time?when:when?when+'. Pulse asks you the time':'Pulse asks you the date and time'}</dd></div>`:r.to==='followup'?`<div><dt>Follow up</dt><dd>${when||'Pulse asks you the date'}</dd></div>`:''}`}${r.note?`<div><dt>Note</dt><dd>${esc(r.note)}</dd></div>`:r.up===0&&!(R&&R.go)?'<div><dt>Note</dt><dd>Pitch as new</dd></div>':''}</dl>`}
+function saveTyped(){const r=read(),i=$('#say');if(!r){i.focus();return}const c=r.sure&&r.client;if(!c){got();Shell.toast(r.list.length?'Pick the client first':'Which client is this? Type the name first');return}
+ const fin=()=>{i.value='';seen='';who=null;pick=null;got();i.focus()},t=Shell.token();
+ if(r.won){if(!r.note){Shell.toast('Nothing to note down');return}S.addNote(c.id,r.note);fin();Shell.toast(c.name+': note saved');return}
+ if((r.to==='followup'&&!r.day)||(r.to==='meeting'&&!(r.day&&r.time))){const say=r.note;fin();Shell.setStatus(c.id,r.to,true,null,say,{day:r.day,time:r.time,note:say});return}
+ const due=r.day&&(r.to==='followup'||r.to==='meeting')?(r.time?new Date(r.day).setHours(...r.time.split(':')):Shell.dueOn(r.day)):null;
+ if(due&&due<Date.now()-6e4){Shell.toast('That time has already passed');return}
+ const o={token:t,fid:'f_'+t,day:Shell.midnight(),due,up:r.up,owner:'me',channel:r.to==='meeting'?'Meeting':'Call',note:r.note,said:r.note};
+ S.logCall(c.id,r.to,o);const parts=2+(due?1:0)+(r.note?1:0);fin();Shell.toast(`${c.name}: saved, all ${['','','two','three','four'][parts]} in one go`,()=>S.undoLast(t))}
+$('#cmd').onsubmit=e=>{e.preventDefault();saveTyped()};$('#say').addEventListener('input',got);
+$('#cmd').addEventListener('click',e=>{const b=e.target.closest('[data-who]');if(b){who=b.dataset.who;got();$('#say').focus()}});
+/* 1 to 6 save the result of the call. Not while you type or a window is open. */
+document.addEventListener('keydown',e=>{if(!/^[1-6]$/.test(e.key)||e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.defaultPrevented)return;const t=e.target;if(t.closest&&t.closest('input,textarea,select,[contenteditable]'))return;if($('.askw')||$('#drawer.on')||$('#panel.on'))return;const b=document.querySelectorAll('#callB [data-res]')[+e.key-1];if(b){e.preventDefault();b.click()}});
 function act(a,v){const t=Shell.token(),day=Shell.midnight(),c=v&&S.client(v);
  if(a==='spread'){const r=S.spread({day,keep:true});Shell.toast(`${r.n} spread out, ${S.state.settings.auto.perDay} a day`,()=>S.undoSpread())}
  else if(a==='unspread'){S.undoSpread();Shell.toast('Put back as it was')}
+ else if(a==='planall'){const r=S.planAll({day});if(r.ok)Shell.toast(`${r.n} planned`,()=>S.undoPlanAll())}
+ else if(a==='unplan'){S.undoPlanAll();Shell.toast('Put back as it was')}
  else if(a==='drop'){S.dropLead(v,{token:t});Shell.toast(`${c.name}: Rejected. No more calls.`,()=>S.undoLast(t))}
  else if(a==='again'){S.tryAgain(v,{token:t,day});Shell.toast(`${c.name}: one more try planned`,()=>S.undoLast(t))}
  else if(a==='jarvis'&&confirm('Turn Jarvis off and move its follow-ups to your message list?')){const r=S.jarvisOff();Shell.toast(`${r.n} moved to your message list. Jarvis is off.`)}
@@ -66,6 +107,7 @@ function act(a,v){const t=Shell.token(),day=Shell.midnight(),c=v&&S.client(v);
 
 function render(){
  const st=S.stats(),Q=queue(),now=Date.now();
+ {const h=new Date().getHours();$('#hi').textContent=h<12?'Good morning':h<17?'Good afternoon':'Good evening'}
  $('#sub').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})+', '+Q.length+' still to call';
  $('#importCta').hidden=S.clients().length>0;
 
@@ -73,18 +115,20 @@ function render(){
  const calls=S.callsToday(),fu=calls.filter(c=>c.f).length,one=calls.length-fu;
  $('#made').innerHTML=`<div class="n"><b>${calls.length}</b><div><strong>${calls.length===1?'call':'calls'} made today</strong><small>${one} first ${one===1?'call':'calls'}, ${fu} follow-up ${fu===1?'call':'calls'}</small><button class="fix" onclick="Shell.openCalls()">Fix or reset</button></div></div><dl>${['notcontacted','contacted','accepted','rejected','followup','meeting'].map(k=>`<div style="--d:${Shell.dot(k)}"><dt>${k==='notcontacted'?'No answer':S.name(k)}</dt><dd>${calls.filter(c=>c.k===k).length}</dd></div>`).join('')}</dl>`;
 
- plan();
+ plan();side();
  /* who to call now */
- const N=newLeads(),isNew=tab?tab==='new':N.length>0,L=isNew?N:Q,q=L[0];
- $('#qtabs').innerHTML=[['new','New leads',N.length],['all','Everyone to call',Q.length]].map(t=>`<button data-qt="${t[0]}" aria-pressed="${(t[0]==='new')===isNew}">${t[1]} <b>${t[2]}</b></button>`).join('');
- if(q){const c=q.c,d=S.dial(c.phone),info=[c.contact,c.service].filter(Boolean).join(' · '),note=(q.f&&q.f.note)||c.notes||'';
-  $('#callB').innerHTML=`<div><p>${q.later&&q.f?(q.f.owner==='jarvis'?'New lead, with Jarvis for ':'New lead, planned for ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):q.f&&q.f.channel==='Meeting'?'Meeting was '+S.when(q.f.due)+'. How did it go?':q.f?(c.status==='new'?'New lead, call-back due ':'Follow-up due ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):c.retryAt?`Try ${(c.tries||0)+1} of ${S.state.settings.auto.retryMax}: no answer last time`:c.status==='new'?'New lead':'Next to call'}</p><h2>${esc(c.name)}</h2><p>${esc(info)}</p>${q.f&&q.f.channel!=='Meeting'?`<p style="margin-top:8px">${Shell.reachTag(c)}</p>`:''}${note?`<p style="margin-top:8px">${esc(note.length>160?note.slice(0,160)+'…':note)}</p>`:''}</div>
+ const N=newLeads(),isNew=tab?tab==='new':false,L=isNew?N:Q,q=L[0];
+ $('#qtabs').innerHTML=[['new','New leads',N.length],['all','Everyone to call',Q.length]].map(t=>`<button data-qt="${t[0]}" aria-pressed="${(t[0]==='new')===isNew}">${t[1]} <b>${t[2]}</b></button>`).join('')+(isNew?'':`<span class="ord" role="group" aria-label="Order">${[[1,'Best first'],[0,'By date']].map(o=>`<button data-ord="${o[0]}" aria-pressed="${!!S.state.settings.auto.best===!!o[0]}">${o[1]}</button>`).join('')}</span>`);
+ curId=q?q.c.id:null;
+ if(q){const c=q.c,H=q.hot||S.heat(c,q.f),B=S.brief(c),d=S.dial(c.phone),info=[c.contact,c.service].filter(Boolean).join(' · '),note=/^You (have not called|called|spoke)/.test(B.last)?c.notes||'':'';
+  $('#callB').innerHTML=`<div><p class="hotw">${tag(H)} ${H.why==='New lead'?'':`<span>${esc(H.why)}</span>`}</p><p>${q.later&&q.f?(q.f.owner==='jarvis'?'New lead, with Jarvis for ':'New lead, planned for ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):q.f?(c.status==='new'?'New lead, call-back due ':'Follow-up due ')+S.when(q.f.due).replace(/ \d\d:\d\d$/,''):c.retryAt?`Try ${(c.tries||0)+1} of ${S.state.settings.auto.retryMax}: no answer last time`:c.status==='new'?'New lead':'Next to call'}</p><h2>${esc(c.name)}</h2><p>${esc(info)}</p>${q.f&&q.f.channel!=='Meeting'?`<p style="margin-top:8px">${Shell.reachTag(c)}</p>`:''}${note?`<p style="margin-top:8px">${esc(note.length>160?note.slice(0,160)+'…':note)}</p>`:''}</div>
   <div class="ph0">${esc(c.phone||'No phone saved')}</div>
-  <div class="row">${d?`<a class="btn pri" href="tel:+${d}">Call</a><a class="btn w" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn w" data-skip="${c.id}">Skip for now</button><a class="btn w" href="/quote?client=${c.id}">Make a quote</a><button class="btn w" data-c="${c.id}">Open client</button></div>
-  <div><p style="margin-bottom:8px">How did it go? One tap saves it and brings up the next client.</p><div class="out">${[['noanswer','No answer','notcontacted'],...['contacted','accepted','rejected','followup','meeting'].map(k=>[k,S.name(k),k])].map(o=>`<button style="--d:${Shell.dot(o[2])}" data-res="${o[0]}" data-id="${c.id}">${o[1]}</button>`).join('')}</div></div>`}
+  <div class="brief"><b>Before you call</b><dl><dt>Last time</dt><dd>${esc(B.last)}</dd><dt>Start with</dt><dd>${esc(B.start)}</dd><dt>Find out</dt><dd>${esc(B.find)}</dd></dl></div>
+  <div class="row">${d?`<a class="btn pri" href="tel:+${d}">Call</a><a class="btn w" href="https://wa.me/${d}" target="_blank" rel="noopener">WhatsApp</a>`:''}<button class="btn w" data-say>What do I say?</button><button class="btn w" data-skip="${c.id}">Skip for now</button><button class="btn w" data-c="${c.id}">Open client</button></div>
+  <div><p style="margin-bottom:8px"><b>How did it go?</b> Press a number on your keyboard, or tap</p><div class="out">${[['noanswer','No answer','notcontacted'],...['contacted','accepted','rejected','followup','meeting'].map(k=>[k,S.name(k),k])].map((o,i)=>`<button style="--d:${Shell.dot(o[2])}" data-res="${o[0]}" data-id="${c.id}"><kbd>${i+1}</kbd>${o[1]}</button>`).join('')}</div></div>`}
  else $('#callB').innerHTML=isNew?'<div><h2>No new leads left</h2><p>Add one below, or <a href="/clients?import">import a file</a>.</p></div>':'<div><h2>All calls done</h2><p>Add a lead below to keep going.</p></div>';
- const more=isNew?L.slice(1,6):[];
- $('#leads').innerHTML=more.length?`<div class="lh"><b>More new leads</b><a href="/clients?status=new">See all ${N.length}</a></div><ul class="ll">${more.map(({c,f,later})=>`<li><button data-pick="${c.id}"><b>${esc(c.name)}</b><small>${esc([c.phone||'No phone',later&&f?(f.owner==='jarvis'?'with Jarvis':Shell.dayName(f.due)):''].filter(Boolean).join(' · '))}</small></button>${S.dial(c.phone)?`<a class="mini" href="tel:+${S.dial(c.phone)}" data-pick="${c.id}" aria-label="Call ${esc(c.name)}">Call</a>`:''}</li>`).join('')}</ul>`:'';
+ const more=L.slice(1,6);
+ $('#leads').innerHTML=more.length?`<div class="lh"><b>${isNew?'More new leads':'Next up'}</b>${isNew?`<a href="/clients?status=new">See all ${N.length}</a>`:`<span>${L.length-1} more</span>`}</div><ul class="ll">${more.map(({c,f,later,hot})=>`<li><button data-pick="${c.id}"><b>${esc(c.name)}</b><small>${esc([isNew?c.phone||'No phone':(hot||S.heat(c,f)).why,later&&f?(f.owner==='jarvis'?'with Jarvis':Shell.dayName(f.due)):''].filter(Boolean).join(' · '))}</small></button>${isNew?'':tag(hot||S.heat(c,f))}${S.dial(c.phone)?`<a class="mini" href="tel:+${S.dial(c.phone)}" data-pick="${c.id}" aria-label="Call ${esc(c.name)}">Call</a>`:''}</li>`).join('')}</ul>`:'';
 
 
  /* meetings, then follow-ups */
@@ -108,9 +152,14 @@ function render(){
 }
 
 document.addEventListener('click',e=>{
- if(e.target.closest('#shell,#drawer,#askM'))return;
+ if(e.target.closest('#shell,#drawer,.askw,#cmd'))return;
  const res=e.target.closest('[data-res]');if(res){pick=null;Shell.setStatus(res.dataset.id,res.dataset.res,true);return}
  const sk=e.target.closest('[data-skip]');if(sk){pick=null;skip=skip.filter(i=>i!==sk.dataset.skip).concat(sk.dataset.skip);render();return}
+ if(e.target.closest('[data-say]')){Shell.whatToSay();return}
+ const sh=e.target.closest('[data-sheet]');if(sh){Shell.openSheet(sh.dataset.sheet);return}
+ const od=e.target.closest('[data-ord]');if(od){S.setSetting('auto.best',od.dataset.ord==='1');return}
+ const kp=e.target.closest('[data-kept]');if(kp){const id=kp.dataset.kept,on=kp.getAttribute('aria-checked')!=='true',p=S.promises().find(p=>p.id===id);if(on&&p)kept=kept.filter(k=>k.id!==id).concat(p);S.keepPromise(id,on);const b=document.querySelector(`[data-kept="${CSS.escape(id)}"]`);if(b)b.focus();return}
+ if(e.target.id==='pAll'){showAll=true;side();return}
  const qt=e.target.closest('[data-qt]');if(qt){tab=qt.dataset.qt;pick=null;try{localStorage.setItem('pulse.calltab',tab)}catch(e){}render();return}
  const pk=e.target.closest('[data-pick]');if(pk){pick=pk.dataset.pick;setTimeout(()=>{render();$('#call').scrollIntoView({block:'nearest'})});return}
  const mt=e.target.closest('[data-meet]');if(mt){Shell.setStatus(mt.dataset.meet,'meeting');return}

@@ -14,10 +14,6 @@ module.exports = async (req, res) => {
   if (h >= 9) {
     await step('day', async () => { doc = await mutate(S => S.srv.tick(), true); if (!doc.same) changed = doc; });
     await step('templates', async () => { const w = await getRow(4); if (w && w.token && w.tpl && !w.error) { const fresh = Object.values(Store.TEMPLATES).some(t => !(t.tpl in w.tpl)); if (fresh || Object.values(w.tpl).includes('PENDING')) await W.templates(w, fresh); } });   // wordings added later go to Meta once
-    await step('refill', async () => { const s = (await load()).state, L = s.settings.leads; if (!L || !L.refill || !L.saved.length || s.dry === day || s.clients.filter(c => c.status === 'new').length >= 50) return;
-      const P = require('./_places'), r = await mutate(S => P.refill(S, 100, day), true);
-      if (r.result) await notify({ title: `${r.result} new leads added`, body: 'Pulse refilled your call list.', url: '/call', tag: 'leads' }); });
-    await step('paid', async () => { await require('./_razorpay').check(); });
     await step('write', async () => { const r = await D.pending(); if (r) changed = r; });
     await step('send', async () => { const r = await W.flush(); if (r) changed = r; });
     await step('tell', async () => {
@@ -27,7 +23,7 @@ module.exports = async (req, res) => {
     await step('morning', async () => {
       const s = (await load()).state; if (!s.settings.auto.morning || h >= 12 || !(await once('morning', day))) return;
       const t = await mutate(S => S.today(), true), T = t.result;
-      await notify({ title: 'Good morning. Here’s your day', body: [n(T.meetings, 'meeting'), n(T.backs, 'call-back'), n(T.leads, 'new lead'), n(T.msgs, 'message')].join(', ') + (T.pay ? `. ${n(T.pay, 'payment')} to collect` : '') + '.', url: '/', tag: 'morning' });
+      await notify({ title: 'Good morning. Here’s your day', body: [n(T.meetings, 'meeting'), n(T.backs, 'call-back'), n(T.leads, 'new lead'), n(T.msgs, 'message')].join(', ') + '.', url: '/', tag: 'morning' });
     });
     await step('weekly', async () => {
       if (d.getDay() !== 0 || h < 19 || !(await load()).state.settings.auto.weekly || !(await once('weekly', day))) return;

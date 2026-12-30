@@ -3,7 +3,7 @@
   'use strict';
   const S = window.Store, esc = S.esc;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const PAGES = [['dashboard', 'Today', '/'], ['call', 'Fast calls', '/call'], ['clients', 'Clients', '/clients'], ['messages', 'Messages', '/messages'], ['leads', 'Find leads', '/leads'], ['projects', 'Projects', '/projects'], ['calendar', 'Calendar', '/calendar'], ['booking', 'Booking link', '/booking'], ['analytics', 'Analytics', '/analytics'], ['automations', 'Automations', '/automations']];
+  const PAGES = [['dashboard', 'Today', '/'], ['clients', 'Clients', '/clients'], ['messages', 'Messages', '/messages'], ['calendar', 'Calendar', '/calendar'], ['analytics', 'Analytics', '/analytics'], ['automations', 'Automations', '/automations']];
   const stPill = k => { const s = S.STATUSES.find(x => x.k === k) || S.STATUSES[0]; return `<span class="st ${s.ki}" style="--d:${s.dot}">${s.n}</span>`; };
   const who = o => `<span class="who ${o}">${o === 'jarvis' ? 'JARVIS' : 'YOU'}</span>`;
   const dot = k => (S.STATUSES.find(x => x.k === k) || {}).dot;
@@ -32,12 +32,12 @@
   }
   /* date and time together, for a meeting or a call at a fixed time */
   const at = (day, t) => new Date(day + 'T' + t).getTime();
-  function askMeeting(c, cb) {
+  function askMeeting(c, cb, pre = {}) {
     let m = $('#askM'); if (m) m.remove();
     const f0 = S.followups({ clientId: c.id, done: false }).find(f => f.channel === 'Meeting');
     document.body.insertAdjacentHTML('beforeend', `<div class="askw" id="askM"><form class="modal" role="dialog" aria-modal="true" aria-label="Book a meeting"><h2>${f0 ? 'Change the meeting' : 'Book a meeting'}</h2><p class="hint">${esc(c.name)}</p>
-      <div class="f mt"><div class="fl"><label for="mD">Date</label><input class="in" type="date" id="mD" required min="${isoDay(Date.now())}" value="${isoDay(f0 && f0.due > Date.now() ? f0.due : Date.now() + S.DAY)}"></div><div class="fl"><label for="mT">Time</label><input class="in" type="time" id="mT" required value="${f0 ? S.time(f0.due) : '11:00'}"></div></div>
-      <label class="lbl" for="mN" style="margin-top:12px">Place, video link or notes (optional)</label><input class="in" id="mN" maxlength="300" value="${esc(f0 ? f0.note : '')}">
+      <div class="f mt"><div class="fl"><label for="mD">Date</label><input class="in" type="date" id="mD" required min="${isoDay(Date.now())}" value="${isoDay(pre.day || (f0 && f0.due > Date.now() ? f0.due : Date.now() + S.DAY))}"></div><div class="fl"><label for="mT">Time</label><input class="in" type="time" id="mT" required value="${pre.time || (f0 ? S.time(f0.due) : '11:00')}"></div></div>
+      <label class="lbl" for="mN" style="margin-top:12px">Place, video link or notes (optional)</label><input class="in" id="mN" maxlength="300" value="${esc(pre.note || (f0 ? f0.note : ''))}">
       <div class="btns"><button class="btn pri">${f0 ? 'Save' : 'Book meeting'}</button><button type="button" class="btn" id="askNo">Cancel</button></div></form></div>`);
     m = $('#askM'); const back = document.activeElement, shut = () => { m.remove(); removeEventListener('keydown', key, true); if (back && back.isConnected) back.focus(); };
     const key = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
@@ -98,7 +98,7 @@
   function takeOver(id) { const f = S.state.followups.find(x => x.id === id), c = f && S.client(f.clientId); if (!c) return; S.reassign(id, 'me'); toast(`${c.name} is yours to call. Jarvis won’t message them.`); }
   /* call: true when this is the result of a call from the Today page */
   function nextTry(id) { const c = S.client(id), f = S.followups({ clientId: id, done: false }).find(f => f.owner === 'me' && f.channel === 'Call'), t = c.retryAt || (c.tries && f && f.due); return !S.state.settings.auto.retry || c.status === 'meeting' ? 'Moved to the end of the list.' : t ? 'Next try: ' + S.when(t) + '.' : `That was try ${c.tries}. See “Needs you”.`; }
-  function setStatus(id, to, call, how, said) {
+  function setStatus(id, to, call, how, said, pre) {
     const c = S.client(id); if (!c || (!call && c.status === to && !S.dated(to))) return;
     const nm = c.name, go = p => {
       const o = Object.assign({ day: midnight(), token: token() }, p || {}), due = o.due; o.fid = 'f_' + o.token;
@@ -108,7 +108,54 @@
       const m = o.send && due <= Date.now() && S.state.settings.auto.mode !== 'auto' && S.state.msgs.find(m => m.id === 'fol_' + o.fid && m.state === 'ready' && !S.waiting(m));
       if (m) { window.open(waLink(c, S.msgText(m)), '_blank', 'noopener'); sentByMe(m.id); }
     };
-    if (to === 'followup') ask(c, go, how, said, call); else if (to === 'meeting') askMeeting(c, go); else go();
+    if (to === 'followup') ask(c, go, how, said, call); else if (to === 'meeting') askMeeting(c, go, pre); else go();
+  }
+
+  /* ---------- a small dialog: Escape and a tap outside close it, and focus goes back ---------- */
+  function dialog(id, label, html, wide) {
+    const old = $('#' + id); if (old) old.remove();
+    document.body.insertAdjacentHTML('beforeend', `<div class="askw" id="${id}"><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${label}" tabindex="-1">${html}</div></div>`);
+    const m = $('#' + id), box = m.firstChild, back = document.activeElement, shut = () => { m.remove(); removeEventListener('keydown', key, true); if (back && back.isConnected) back.focus(); };
+    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
+    addEventListener('keydown', key, true); m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-shut]')) shut(); }); box.focus();
+    return { box, shut };
+  }
+  /* they say something hard: your best answer. Your own words are kept in settings.say */
+  function whatToSay() {
+    const D = dialog('sayM', 'What do I say?', '', true), box = D.box, order = () => S.state.settings.say.slice().sort((a, b) => (b.ok || 0) - (a.ok || 0)); let q = (order()[0] || {}).q, edit = false; const noted = new Set();
+    const paint = () => { const L = order(), x = L.find(x => x.q === q) || L[0];
+      box.innerHTML = `<h2>What do I say?</h2><p class="hint">Tap what they said</p><div class="chips">${L.map(y => `<button data-q="${esc(y.q)}" class="${!edit && y === x || edit === 'old' && y === x ? 'on' : ''}" aria-pressed="${edit !== 'new' && y === x}">${esc(y.q)}</button>`).join('')}<button data-new class="${edit === 'new' ? 'on' : ''}">＋ Add one</button></div>` + (edit || !x ?
+        `<form id="sayF"><label class="lbl" for="sq">They say</label><input class="in" id="sq" maxlength="80" required value="${esc(edit === 'old' ? x.q : '')}"><label class="lbl" for="sa" style="margin-top:12px">You say</label><textarea class="in" id="sa" rows="3" maxlength="300" required>${esc(edit === 'old' ? x.a : '')}</textarea><label class="lbl" for="st" style="margin-top:12px">Then ask (optional)</label><input class="in" id="st" maxlength="200" value="${esc(edit === 'old' ? x.t : '')}"><p class="gerr" role="alert" id="sE" hidden style="margin-top:12px"></p><div class="btns"><button class="btn pri">Save</button><button type="button" class="btn" data-no>Cancel</button>${edit === 'old' && L.length > 1 ? '<button type="button" class="btn" data-del>Delete</button>' : ''}</div></form>` :
+        `<div class="sayc"><small>You say</small><p class="big">“${esc(x.a)}”</p>${x.t ? `<small>Then ask</small><p>“${esc(x.t)}”</p>` : ''}</div><div class="btns"><button class="btn pri" data-ok ${noted.has(x.q) ? 'disabled' : ''}>${noted.has(x.q) ? 'Noted, it worked' : 'This worked'}</button><button class="btn" data-edit>Write my own</button><button class="btn" data-shut>Close</button></div>${x.ok ? `<p class="hint" style="margin-top:10px">Worked ${x.ok === 1 ? 'once' : x.ok + ' times'}</p>` : ''}`); };
+    paint();
+    box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+      if (d.q != null) { q = d.q; edit = false; } else if (d.new != null) edit = 'new'; else if (d.edit != null) edit = 'old'; else if (d.no != null) edit = false;
+      else if (d.ok != null) { const x = order().find(x => x.q === q); noted.add(x.q); S.saidWorked(x.q); }
+      else if (d.del != null) { S.setSetting('say', S.state.settings.say.filter(x => x.q !== q)); edit = false; q = (order()[0] || {}).q; } else return;
+      paint(); const f = $('#sq', box) || $('[aria-pressed=true]', box); if (f) f.focus(); });
+    box.addEventListener('submit', e => { e.preventDefault(); const v = { q: $('#sq', box).value.trim(), a: $('#sa', box).value.trim(), t: $('#st', box).value.trim() }, L = S.state.settings.say; if (!v.q || !v.a) return;
+      if (L.some(x => x.q === v.q && !(edit === 'old' && x.q === q))) { $('#sE', box).textContent = 'You already have an answer for that one'; $('#sE', box).hidden = false; return; }
+      S.setSetting('say', edit === 'old' ? L.map(x => x.q === q ? Object.assign({}, x, v) : x) : L.concat(Object.assign(v, { ok: 0 }))); q = v.q; edit = false; paint(); toast('Answer saved'); });
+  }
+  /* one page for a meeting, and what happens after it */
+  const AFTER = [['yes', 'They said yes'], ['think', 'They’re thinking'], ['noshow', 'They didn’t come'], ['no', 'They said no']];
+  function openSheet(id) {
+    const c = S.client(id), f = c && S.followups({ clientId: id, done: false }).find(f => f.channel === 'Meeting'); if (!f) return;
+    const X = S.sheet(c), d = S.dial(c.phone), past = f.due <= Date.now(), after = `<h3>How did it go?</h3><label class="lbl" for="shN" style="margin-top:10px">What did you talk about? (optional)</label><input class="in" id="shN" maxlength="300"><div class="four">${AFTER.map(a => `<button class="btn" data-how="${a[0]}">${a[1]}</button>`).join('')}</div>`;
+    const page = `<h3>What they told you</h3>${X.told.length ? `<ul>${X.told.map(t => `<li>${esc(t.t)} <small>${S.date(t.at)}</small></li>`).join('')}</ul>` : `<p>${X.notes ? esc(X.notes) : 'Nothing is written down yet.'}</p>`}<h3>Ask these three</h3><ol>${X.ask.map(q => `<li>${esc(q)}</li>`).join('')}</ol>`;
+    const D = dialog('sheetM', 'Meeting sheet', `<p class="hint">${longDay(f.due)}, ${S.ampm(f.due)}${f.note ? ' · ' + esc(f.note) : ''}</p><h2>${esc(c.name)}</h2><p>${esc([c.contact, c.phone].filter(Boolean).join(' · '))}</p>
+      <div class="shp ${past ? 'past' : ''}"><section>${page}<div class="row">${d ? `<a class="btn pri" href="tel:+${d}">Call them</a>` : ''}<a class="btn" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(X.map)}" target="_blank" rel="noopener">Open map</a></div></section><section class="aft">${after}</section></div><div class="btns"><button class="btn" data-shut>Close</button></div>`, true);
+    D.box.addEventListener('click', e => { const b = e.target.closest('[data-how]'); if (!b) return; const how = b.dataset.how, t = token(), note = $('#shN', D.box).value; D.shut();
+      const r = S.meetingDone(id, how, { token: t, fid: 'f_' + t, day: midnight(), note }); if (!r.ok) { toast('That meeting is already closed'); return; }
+      const back = () => S.undoLast(t), m = r.msg && S.state.msgs.find(m => m.id === r.msg);
+      toast(`${c.name}: ` + { yes: 'Accepted', think: r.due ? 'call planned for ' + longDay(r.due) : 'saved', noshow: m ? (S.state.settings.auto.mode === 'auto' ? 'Pulse asks for a new time on WhatsApp' : 'message ready, asking for a new time') : r.due ? 'call planned for ' + longDay(r.due) : 'saved', no: 'closed. No more follow-ups.' }[how], back);
+      if (m && S.state.settings.auto.mode !== 'auto') { window.open(waLink(c, S.msgText(m)), '_blank', 'noopener'); sentByMe(m.id); }
+      if (how === 'yes') askAmount(id); });
+  }
+  function askAmount(id) {
+    const c = S.client(id), D = dialog('amtM', 'Amount', `<form><h2>${esc(c.name)} said yes</h2><label class="lbl" for="amA" style="margin-top:14px">How much did they agree to? (₹)</label><input class="in" id="amA" type="number" min="0" inputmode="numeric" value="${c.value || ''}"><label class="lbl" for="amP" style="margin-top:12px">Money they already paid, if any (₹)</label><input class="in" id="amP" type="number" min="0" inputmode="numeric"><p class="hint" style="margin-top:8px">What they paid goes into your revenue in Analytics.</p><div class="btns"><button class="btn pri">Save</button><button type="button" class="btn" data-shut>Later</button></div></form>`);
+    $('#amA', D.box).focus();
+    $('form', D.box).onsubmit = e => { e.preventDefault(); const a = +$('#amA', D.box).value, p = +$('#amP', D.box).value; D.shut(); if (a > 0) S.updateClient(id, { value: a }); if (p > 0) S.addIncome({ id: 'in_' + token(), at: Date.now(), amount: p, clientId: id }); if (a > 0 || p > 0) toast('Saved'); };
   }
 
   /* ---------- today's calls: remove a wrong one, or reset the count ---------- */
@@ -140,19 +187,6 @@
   /* opens your WhatsApp with the message written; the message counts as sent, with an undo */
   const waLink = (c, text) => `https://wa.me/${S.dial(c.phone)}?text=${encodeURIComponent(text)}`;
   function sentByMe(id) { setTimeout(() => { const t = token(); S.msgSent(id, { token: t, day: midnight() }); toast('Marked as sent', () => S.msgBack(id, t)); }, 300); }
-  /* a hard-to-guess code for a client's own booking link */
-  const code = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(15)))).replace(/\+/g, '-').replace(/\//g, '_');
-  /* official WhatsApp status, asked once per page */
-  let waP; const waState = () => waP || (waP = S.mode === 'remote' ? fetch('/api/whatsapp', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).catch(() => ({ ok: [] })) : Promise.resolve({ ok: [] }));
-  /* sends a message you just asked for. Automatic sending: Pulse does it. One tap: your WhatsApp opens. Returns what to tell you. */
-  function deliver(r, w) {
-    if (!r || !r.ok) return (r && r.reason) || 'The message could not be made';
-    const m = S.state.msgs.find(m => m.id === (r.id || r.msg)); if (!m) return '';
-    const c = S.client(m.clientId), n = S.TEMPLATES[m.kind].n, h = new Date().getHours();
-    if (S.state.settings.auto.mode !== 'auto') { window.open(waLink(c, S.msgText(m)), '_blank', 'noopener'); sentByMe(m.id); return n + ' opened in WhatsApp'; }
-    if (!((w || {}).ok || []).includes(m.kind)) return `${n} is ready in Messages. Pulse sends it once Meta approves the wording.`;
-    return h >= S.OPEN_H && h < S.SHUT_H ? `${n} is on its way on WhatsApp` : `${n} goes out at 9 am`;
-  }
   function header() {
     const j = S.state.settings.jarvis;
     return `<a class="brand" href="/"><i>◆</i>Pulse</a>
@@ -267,7 +301,7 @@
     const d = showDrawer(`
       <div class="dh"><div><p>${esc(c.category)} · ${esc(c.service)} · added ${S.date(c.createdAt)}</p><h2>${esc(c.name)}</h2><p>${esc(c.contact || 'No contact yet')}${c.phone ? ' · ' + esc(c.phone) : ''}</p></div><button class="x" data-close aria-label="Close">✕</button></div>
       <div class="dq">${stPill(c.status)}<span class="val">${S.inrFull(c.value)}</span><span class="sp"></span>
-        ${digits ? `<a class="btn" href="tel:+${digits}">Call</a><a class="btn" href="https://wa.me/${digits}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${c.status === 'rejected' ? '' : `<a class="btn" href="/quote?client=${encodeURIComponent(c.id)}">Make a quote</a>`}</div>
+        ${digits ? `<a class="btn" href="tel:+${digits}">Call</a><a class="btn" href="https://wa.me/${digits}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${S.followups({ clientId: c.id, done: false }).some(f => f.channel === 'Meeting') ? '<button class="btn" id="shB">Meeting sheet</button>' : ''}</div>
       <section class="card"><div class="ch"><div><h3>Status</h3><p>One tap to change it</p></div></div>
         <div class="stepper" role="group" aria-label="Status">${S.STATUSES.map(s => `<button data-st="${s.k}" aria-pressed="${s.k === c.status}" class="${s.k === c.status ? 'on' : ''}" style="--d:${s.dot}">${s.n}</button>`).join('')}</div></section>
       ${c.status === 'rejected' ? `<section class="card"><div class="ch"><div><h3>Why did they say no?</h3><p>Optional, for your own notes</p></div></div>
@@ -311,6 +345,7 @@
       $('#u-ch', d).onchange = e => { uOwn.go(); $('[for=u-note]', d).textContent = e.target.value === 'WhatsApp' ? 'What the client reads (optional)' : 'What did they say?'; $('#u-note', d).placeholder = e.target.value === 'WhatsApp' ? S.line(1) : 'Like: call after 2 weeks'; if (!S.texts(e.target.value)) $('#u-own [data-v=me]', d).click(); };
     }
     $$('#upB button', d).forEach(b => b.onclick = () => S.setPicked(c.id, +b.dataset.pu));
+    const sb = $('#shB', d); if (sb) sb.onclick = () => openSheet(c.id);
     $$('.stepper button', d).forEach(b => b.onclick = () => setStatus(c.id, b.dataset.st));
     $('#e-nomsg', d).onchange = e => S.noMessages(c.id, e.target.checked);
     $$('[data-kind]', d).forEach(b => b.onclick = () => swapKind(b.dataset.f1, b.dataset.kind));
@@ -369,5 +404,5 @@
     if (q.get('id')) (S.ready || Promise.resolve()).then(() => openClient(q.get('id')));
     if (q.get('add') != null) openAdd();
   }
-  window.Shell = { reachTag, code, waState, deliver, longDay, dayIn, swapKind, waLink, sentByMe, isoDay, openCalls, setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
+  window.Shell = { whatToSay, openSheet, dialog, reachTag, longDay, dayIn, swapKind, waLink, sentByMe, isoDay, openCalls, setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
 })();
