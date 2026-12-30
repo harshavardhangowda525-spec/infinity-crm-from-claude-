@@ -7,7 +7,7 @@ const MODEL = '@cf/google/gemma-4-26b-a4b-it', TRIES = 3;
 const RULES = `You write one short WhatsApp follow-up for ${Store.BRAND}, a small company in Bengaluru that makes websites and apps. You get facts about one client, and maybe a private note from the owner. Write only the middle part of the message. The greeting ("Hello <name>, this is ${Store.BRAND}.") is put before it and "Reply here, or tell us a good time to call." is put after it, so write neither.
 Rules:
 - 1 to 3 short sentences, at most 45 words, in simple friendly English. We are "we", the client is "you".
-- First remind them what you talked about, then say what this follow-up is about, or ask one clear question.
+- First remind them what you talked about (only if you did talk), then say what this follow-up is about, or ask one clear question.
 - Use only the facts given. Never invent a price, date, discount, link, promise, or anything they said or did. If little is known, stay general.
 - The note is private and may be written in a hurry. Do what it asks for, but never repeat the owner's opinions, guesses, worries or instructions about the client, such as that they are rude, have little money or are not serious.
 - Name a day by its date, like 22 December, and only a date that is written in the facts. Never work out a new date: ask when it suits them instead. Never write today, tomorrow, yesterday, last week or next week.

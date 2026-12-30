@@ -45,14 +45,19 @@
     m.onclick = e => { if (e.target === m || e.target.id === 'askNo') shut(); };
     $('form', m).onsubmit = e => { e.preventDefault(); const due = at($('#mD', m).value, $('#mT', m).value); if (!(due > Date.now())) { toast('That time has already passed'); $('#mT', m).focus(); return; } const o = { due, channel: 'Meeting', owner: 'me', note: $('#mN', m).value.trim() }; shut(); cb(o); };
   }
-  function ask(c, cb, how, said) {
+  /* what to say next: continue, or pitch as new */
+  const reachTag = c => { const r = S.reach(c); return r ? `<span class="tag rt ${r.go ? 'g' : 'y'}">${r.text}</span>` : ''; };
+  const upBtns = v => [[1, 'Picked up'], [0, 'Didn’t pick up']].map(b => `<button type="button" data-pu="${b[0]}" class="${v === b[0] ? 'on' : ''}" aria-pressed="${v === b[0]}">${b[1]}</button>`).join('');
+  function ask(c, cb, how, said, call) {
     let m = $('#askM'); if (m) m.remove();
     const wa = !!S.dial(c.phone), f0 = S.nextFollowup(c.id), j = S.state.settings.jarvis.linked;
+    const r0 = call ? null : S.reach(c); let up;   // up: only what you tap here is saved
     let last = 'me'; try { last = localStorage.getItem('pulse.how') || 'me'; } catch (e) {}
     how = how === 'jarvis' ? (wa ? 'WhatsApp' : c.email ? 'Email' : 'me') : how || last; if (how === 'pulse' && !S.canMsg(c)) how = 'me';
     const f1 = f0 && S.kindOf(f0) === 'call' ? f0.note : '';
     document.body.insertAdjacentHTML('beforeend', `<div class="askw" id="askM"><div class="modal" role="dialog" aria-modal="true" aria-label="Plan a follow-up"><h2>Plan a follow-up</h2><p class="hint">${esc(c.name)}</p>
-      <span class="lbl" style="margin-top:16px">Call or message?</span><div class="chips" id="askW" style="margin:0"><button data-how="me">I’ll call</button><button data-how="pulse" ${S.canMsg(c) ? '' : 'disabled'}>Send WhatsApp messages</button>${j ? `<button data-how="WhatsApp" ${wa ? '' : 'disabled'}>Jarvis: WhatsApp</button><button data-how="Email" ${c.email ? '' : 'disabled'}>Jarvis: email</button>` : ''}</div>
+      <span class="lbl" style="margin-top:16px">Did they pick up?</span><div class="chips" id="askU" style="margin:0"></div><p class="hint" id="askV" role="status" style="margin-top:8px"></p>
+      <span class="lbl" style="margin-top:12px">Call or message?</span><div class="chips" id="askW" style="margin:0"><button data-how="me">I’ll call</button><button data-how="pulse" ${S.canMsg(c) ? '' : 'disabled'}>Send WhatsApp messages</button>${j ? `<button data-how="WhatsApp" ${wa ? '' : 'disabled'}>Jarvis: WhatsApp</button><button data-how="Email" ${c.email ? '' : 'disabled'}>Jarvis: email</button>` : ''}</div>
       <p class="hint" style="margin-top:8px" id="askH"></p>
       <label class="lbl" for="askN" id="askL" style="margin-top:12px"></label><input class="in" id="askN" maxlength="300" value="${esc(said || (how === 'me' ? f1 : ''))}">
       <div id="askP" hidden><div class="row" style="margin-top:10px"><button type="button" class="btn" id="askG">See the message</button><button type="button" class="lnk" id="askS">Write it myself</button></div><div id="askB" hidden><label class="lbl" for="askX" style="margin-top:12px">What they read (change anything)</label><textarea class="in" id="askX" rows="4" maxlength="420"></textarea></div><p class="hint" id="askE" role="status" style="margin-top:8px"></p></div>
@@ -62,23 +67,25 @@
       <label class="lbl" for="askD" style="margin-top:14px">Or pick any date</label><input class="in" type="date" id="askD" min="${isoDay(Date.now())}"><p class="hint rd" id="askR" role="status" hidden>Date taken from your note</p><div class="btns"><button class="btn pri" id="askOk">Save date</button><button class="btn" id="askNo">Cancel</button></div></div></div>`);
     m = $('#askM'); const back = document.activeElement, shut = () => { m.remove(); removeEventListener('keydown', key, true); if (back && back.isConnected) back.focus(); };
     const key = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
+    const paintUp = () => { const v = up == null ? r0 && r0.up : up; $('#askU', m).innerHTML = upBtns(v); $('#askV', m).textContent = v === 1 ? 'Next time Pulse says: continue where you left off.' : v === 0 ? ((S.reach(c) || {}).go ? 'You spoke before, so Pulse says: continue.' : 'Next time Pulse says: pitch as new.') : ''; };
     const paint = () => { $$('[data-how]', m).forEach(b => b.classList.toggle('on', b.dataset.how === how)); $('#askH', m).textContent = how === 'me' ? 'This goes on your call list.' : how === 'pulse' ? 'They read: “Hello ' + (c.contact || c.name) + ', this is Infinity Web & Apps.” Then your line.' + (S.state.settings.auto.series ? ` If they don’t reply, Pulse plans ${S.state.settings.auto.lines.length - 1} more messages, then a call.` : '') : 'Jarvis only sends messages. It never calls.'; const wr = S.state.settings.auto.write; $('#askP', m).hidden = how !== 'pulse' || !wr; if (how === 'pulse' && wr) $('#askH', m).textContent = 'Pulse writes the message from your note and your past chats, then sends it.' + (S.state.settings.auto.series ? ' No reply: it sends up to ' + (S.state.settings.auto.lines.length - 1) + ' more, then puts them on your call list.' : ''); $('#askL', m).textContent = how === 'me' ? 'What did they say? (optional)' : how === 'pulse' ? (wr ? 'What is this follow-up about? Only you see this note' : 'Your line (empty = “' + S.line(1) + '”)') : 'What should Jarvis say? (empty = a simple check-in)'; $('#askN', m).placeholder = how === 'me' ? 'Like: call after 2 weeks' : how === 'pulse' && wr ? 'Like: asked the price, decides after Pongal' : ''; $('[data-due="none"]', m).hidden = how !== 'me'; $('[data-due="0"]', m).firstChild.textContent = how === 'pulse' ? 'Now' : 'Today'; };
     const on = day => $('#askT', m).value ? at(isoDay(day), $('#askT', m).value) : dueOn(day);
     const done = due => { if (due && due < Date.now() - 6e4) { toast('That time has already passed'); $('#askT', m).focus(); return; }
       try { if (how === 'me' || how === 'pulse') localStorage.setItem('pulse.how', how); } catch (e) {}
-      const o = { due, owner: how === 'me' || how === 'pulse' ? 'me' : 'jarvis', send: how === 'pulse', channel: how === 'me' ? 'Call' : how === 'pulse' ? 'WhatsApp' : how, note: $('#askN', m).value.trim() }; if (o.send && S.state.settings.auto.write) { o.memo = o.note; o.note = $('#askB', m).hidden ? '' : $('#askX', m).value.trim(); o.ai = o.note === made ? 'done' : 'own'; } shut(); cb(o); };
+      const o = { due, up, owner: how === 'me' || how === 'pulse' ? 'me' : 'jarvis', send: how === 'pulse', channel: how === 'me' ? 'Call' : how === 'pulse' ? 'WhatsApp' : how, note: $('#askN', m).value.trim() }; if (o.send && S.state.settings.auto.write) { o.memo = o.note; o.note = $('#askB', m).hidden ? '' : $('#askX', m).value.trim(); o.ai = o.note === made ? 'done' : 'own'; } shut(); cb(o); };
     let made = '', turn = 0;
     const show = t => { $('#askB', m).hidden = false; $('#askX', m).value = t; };
     const draft = async () => { const g = $('#askG', m), my = ++turn; g.disabled = true; g.textContent = 'Writing…'; $('#askE', m).textContent = '';
-      try { const v = $('#askD', m).value, r = await fetch('/api/draft', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: c.id, note: $('#askN', m).value.trim(), due: v ? new Date(v + 'T11:00').getTime() : 0 }) }), j = await r.json(); if (!r.ok) throw new Error(j.error); if (my !== turn) return; made = j.text; show(made); $('#askE', m).textContent = `Before it: “Hello ${c.contact || c.name}, this is ${S.BRAND}.” After it: “Reply here, or tell us a good time to call.”` + (j.plain ? ' Pulse knows nothing about this client yet, so this is your standard line. Add a note to make it personal.' : ''); }
+      try { const v = $('#askD', m).value, r = await fetch('/api/draft', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client: c.id, up, note: $('#askN', m).value.trim(), due: v ? new Date(v + 'T11:00').getTime() : 0 }) }), j = await r.json(); if (!r.ok) throw new Error(j.error); if (my !== turn) return; made = j.text; show(made); $('#askE', m).textContent = `Before it: “Hello ${c.contact || c.name}, this is ${S.BRAND}.” After it: “Reply here, or tell us a good time to call.”` + (j.plain ? ' Pulse knows nothing about this client yet, so this is your standard line. Add a note to make it personal.' : ''); }
       catch (e) { if (my === turn) $('#askE', m).textContent = e.message && !/fetch|JSON/i.test(e.message) ? e.message : 'No connection. Save it, and Pulse writes it later.'; }
       if (my === turn) { g.disabled = false; g.textContent = made ? 'Write it again' : 'See the message'; } };
     $('#askN', m).addEventListener('input', () => { if (made && $('#askX', m).value === made) { $('#askB', m).hidden = true; $('#askX', m).value = ''; $('#askE', m).textContent = ''; $('#askG', m).textContent = 'See the message'; } });
     const okTxt = read => { const v = $('#askD', m).value; $('#askOk', m).textContent = v ? 'Save for ' + longDay(v + 'T00:00') : 'Save date'; $('#askR', m).hidden = !(v && read === true); };
-    addEventListener('keydown', key, true); paint(); $('#askD', m).addEventListener('input', () => okTxt()); const rd = readDate($('#askN', m), $('#askD', m), $('#askT', m), okTxt, () => how === 'me'); $('#askN', m).focus();
+    addEventListener('keydown', key, true); paintUp(); paint(); $('#askD', m).addEventListener('input', () => okTxt()); const rd = readDate($('#askN', m), $('#askD', m), $('#askT', m), okTxt, () => how === 'me'); $('#askN', m).focus();
     $('#askN', m).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#askOk', m).click(); } };
     m.onclick = e => {
       if (e.target.id === 'askG') { draft(); return; } if (e.target.id === 'askS') { turn++; $('#askG', m).disabled = false; $('#askG', m).textContent = 'Write it for me'; show($('#askX', m).value); $('#askX', m).focus(); return; }
+      const u = e.target.closest('[data-pu]'); if (u) { up = +u.dataset.pu; paintUp(); $(`[data-pu="${up}"]`, m).focus(); return; }
       const w = e.target.closest('[data-how]'); if (w) { const n = $('#askN', m); if (n.value === f1) n.value = ''; how = w.dataset.how; if (how === 'me' && !n.value) n.value = f1; paint(); rd.go(); return; }
       const b = e.target.closest('[data-due]');
       if (b) done(b.dataset.due === 'none' ? null : how === 'pulse' && b.dataset.due === '0' && !$('#askT', m).value ? Date.now() : on(dayIn(b.dataset.due)));
@@ -101,7 +108,7 @@
       const m = o.send && due <= Date.now() && S.state.settings.auto.mode !== 'auto' && S.state.msgs.find(m => m.id === 'fol_' + o.fid && m.state === 'ready' && !S.waiting(m));
       if (m) { window.open(waLink(c, S.msgText(m)), '_blank', 'noopener'); sentByMe(m.id); }
     };
-    if (to === 'followup') ask(c, go, how, said); else if (to === 'meeting') askMeeting(c, go); else go();
+    if (to === 'followup') ask(c, go, how, said, call); else if (to === 'meeting') askMeeting(c, go); else go();
   }
 
   /* ---------- today's calls: remove a wrong one, or reset the count ---------- */
@@ -266,6 +273,7 @@
       ${c.status === 'rejected' ? `<section class="card"><div class="ch"><div><h3>Why did they say no?</h3><p>Optional, for your own notes</p></div></div>
         <div class="chips" id="lostR">${LOST.map(r => `<button type="button" class="${c.lostReason === r ? 'on' : ''}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></section>` : ''}
       <section class="card"><div class="ch"><div><h3>Follow-ups</h3><p>${shut ? `${S.name(c.status)}, so no follow-up needed` : (pend.length ? pend.length + ' planned' : 'Nothing planned') + '. Planning one moves the client to Follow up, or to Meeting booked.'}</p></div></div>
+        ${shut ? '' : `<span class="lbl">Did they pick up?</span><div class="chips" id="upB" style="margin:0 0 8px">${upBtns((S.reach(c) || {}).up)}</div><p style="margin-bottom:12px">${reachTag(c)}</p>`}
         ${pend.map(f => `<div class="fu" data-f="${f.id}"><div class="tx"><b class="${f.due < Date.now() ? 'neg' : ''}">${f.channel} · ${S.when(f.due)}</b> ${who(f.owner)}<small>${esc(S.kindOf(f) === 'msg' && f.owner === 'me' ? (f.send && f.note) || (S.unwritten(f) ? 'Pulse is writing this one' : S.line(f.step)) : f.note || '—')}${f.step ? ` · message ${f.step}` : ''}</small></div>
           <div style="display:flex;gap:6px">${f.channel === 'Meeting' ? '<button class="mini" data-remeet>Change</button>' : S.kindOf(f) === 'msg' && f.owner === 'me' ? `<button class="mini" data-kind="call" data-f1="${f.id}">Call instead</button>` : f.owner === 'me' && S.canMsg(c) ? `<button class="mini" data-kind="msg" data-f1="${f.id}">Message instead</button>` : !S.state.settings.jarvis.linked && f.owner === 'me' ? '' : `<button class="mini" data-swap="${f.id}" title="Reassign">${f.owner === 'jarvis' ? 'Take over' : 'Give to Jarvis'}</button>`}<button class="mini lime" data-done="${f.id}">Done</button></div>
           <div class="close"><input class="in" placeholder="How did it go? (optional)" aria-label="Outcome"><button class="mini lime" data-save="${f.id}">Save</button></div></div>`).join('')}
@@ -302,6 +310,7 @@
       $('#u-own', d).addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.v === 'jarvis' && !S.texts($('#u-ch', d).value)) $('#u-ch', d).value = 'WhatsApp'; });
       $('#u-ch', d).onchange = e => { uOwn.go(); $('[for=u-note]', d).textContent = e.target.value === 'WhatsApp' ? 'What the client reads (optional)' : 'What did they say?'; $('#u-note', d).placeholder = e.target.value === 'WhatsApp' ? S.line(1) : 'Like: call after 2 weeks'; if (!S.texts(e.target.value)) $('#u-own [data-v=me]', d).click(); };
     }
+    $$('#upB button', d).forEach(b => b.onclick = () => S.setPicked(c.id, +b.dataset.pu));
     $$('.stepper button', d).forEach(b => b.onclick = () => setStatus(c.id, b.dataset.st));
     $('#e-nomsg', d).onchange = e => S.noMessages(c.id, e.target.checked);
     $$('[data-kind]', d).forEach(b => b.onclick = () => swapKind(b.dataset.f1, b.dataset.kind));
@@ -360,5 +369,5 @@
     if (q.get('id')) (S.ready || Promise.resolve()).then(() => openClient(q.get('id')));
     if (q.get('add') != null) openAdd();
   }
-  window.Shell = { code, waState, deliver, longDay, dayIn, swapKind, waLink, sentByMe, isoDay, openCalls, setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
+  window.Shell = { reachTag, code, waState, deliver, longDay, dayIn, swapKind, waLink, sentByMe, isoDay, openCalls, setStatus, takeOver, ask, dayName, midnight, dueOn, token, init, openClient, openAdd, openRaw: html => showDrawer(html, 'raw'), closeDrawer, toast, stPill, who, dot };
 })();

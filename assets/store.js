@@ -202,14 +202,34 @@
     const meet = c.status === 'meeting';
     if (+o.due) addFollowup({ clientId: c.id, id: o.fid, due: +o.due, channel: meet ? 'Meeting' : o.channel === 'Meeting' ? 'Call' : o.channel || 'Call', owner: meet ? 'me' : o.owner, send: !meet && o.send, note: o.note || '', memo: o.memo, ai: o.ai, by }, true);
   }
+  /* did they pick up? c.up is the last call: 1 picked up, 0 no, 2 someone else did. c.met: you have spoken to them before.
+     Not marked yet: read from the calls saved so far, or null when that does not tell. */
+  function reach(c) {
+    let v = c.up, met = !!c.met;
+    if (v == null) {
+      const T = ['contacted', 'accepted', 'meeting'], L = S.calls.filter(x => x.clientId === c.id && !x.off);
+      if (T.includes(c.status) || L.some(x => T.includes(x.k))) v = 1; else if (c.tries || (L.length && L.every(x => x.k === 'notcontacted'))) v = 0; else return null;
+    }
+    return v === 1 ? { up: 1, go: 1, text: 'Picked up: continue' } : met ? { up: v, go: 1, text: 'Didn’t pick up last time. Spoke before: continue' } : { up: v, go: 0, text: (v === 2 ? 'Owner not reached' : 'Didn’t pick up') + ': pitch as new' };
+  }
+  function picked(c, v) { if (![0, 1, 2].includes(v)) return; const r = reach(c); if (v === 1 || (r && r.go)) c.met = 1; c.up = v; }
+  /* set by hand on the client: also corrects a wrong tap */
+  function setPicked(id, v) {
+    const c = client(id); if (!c || ![0, 1].includes(v)) return;
+    c.up = v; c.met = v;
+    const x = S.calls.filter(x => x.clientId === id && !x.off).pop(); if (x && c.status === 'followup' && ['followup', 'notcontacted'].includes(x.k)) x.k = v ? 'followup' : 'notcontacted';
+    touch(c); emit();
+  }
   /* The result of a call: 'noanswer' or a status. Always counts as one call. o: { due, day, token } */
   function logCall(id, result, o = {}) {
     const c = client(id); if (!c) return { ok: false };
     const to = norm(result);
     if (to !== 'noanswer' && !spoke(to)) return { ok: false };
     remember(c, o.token);
-    S.calls.push({ clientId: id, at: Date.now(), k: to === 'noanswer' ? 'notcontacted' : to, f: c.status === 'followup' || openFus(id).length ? 1 : 0 });
-    log(id, 'me', 'call', to === 'noanswer' ? 'Called: no answer.' : `Called: ${name(to).toLowerCase()}.`);
+    const miss = to === 'noanswer' || (to === 'followup' && o.up === 0);
+    picked(c, miss ? 0 : to === 'followup' ? o.up : to === 'rejected' ? null : 1);
+    S.calls.push({ clientId: id, at: Date.now(), k: miss ? 'notcontacted' : to, f: c.status === 'followup' || openFus(id).length ? 1 : 0 });
+    log(id, 'me', 'call', miss ? 'Called: no answer.' : `Called: ${name(to).toLowerCase()}.`);
     if (to === 'noanswer') { if (c.status === 'new') move(c, 'notcontacted', 'me'); planRetry(c, o); }
     else {
       delete c.tries; delete c.retryAt;
@@ -269,7 +289,7 @@
     if (kind === 'later' && !(+o.due > 0)) return { ok: false };
     const plan = { reception: [inDays(day, 1), 'Ask for the owner'], details: [inDays(day, 2), 'Ask about the details you sent'], later: [+o.due, ''], book: [inDays(day, 1), 'Booking link sent. Did they pick a time?'], website: [inMonth(day), 'Has a website. Offer a redesign'] }[kind];
     const to = plan ? 'followup' : kind === 'noanswer' ? 'noanswer' : kind === 'yes' ? 'accepted' : 'rejected';
-    logCall(id, to, plan ? { day, token: o.token, fid: o.fid, due: plan[0], channel: 'Call', owner: 'me', note: join(plan[1], said) } : { day, token: o.token });
+    logCall(id, to, plan ? { day, token: o.token, fid: o.fid, due: plan[0], up: kind === 'reception' ? 2 : 1, channel: 'Call', owner: 'me', note: join(plan[1], said) } : { day, token: o.token });
     if (kind === 'reception') { const x = S.calls.filter(x => x.clientId === id).pop(); if (x) x.k = 'notcontacted'; }   // you didn't reach the owner
     if (said) log(id, 'me', 'note', 'Note: ' + said);
     if (kind === 'wrong') c.lostReason = 'Wrong number';
@@ -423,20 +443,22 @@
   function msgEdit(id, text) { sweep(); const m = S.msgs.find(m => m.id === id), f = m && m.kind === 'follow' && ['ready', 'failed'].includes(m.state) && S.followups.find(f => f.id === m.ref); if (!f || f.done) return { ok: false }; f.send = 1; rewrite(f); f.note = one(text).slice(0, 420); if (f.note) f.ai = 'own'; emit(); return { ok: true }; }
   /* what is known about a client, for writing a message. No phone number, email or value. '' when there was no contact yet and no note. */
   function facts(c, f) {
+    const r0 = f.up == null ? reach(c) : { go: f.up === 1 || !!c.met }, cold = !!r0 && !r0.go && !S.replies.some(r => r.clientId === c.id && !r.out);   // never spoken to
     const L = [], day = t => new Date(t).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }), add = (at, x) => { x = one(x).slice(0, 300); if (x && !L.some(l => l[1] === x && sameDay(l[0], at))) L.push([at, x]); };
     S.activity.forEach(a => { if (a.clientId !== c.id) return;
-      if (a.type === 'call') { const k = String(a.text).replace(/^Called: |\.$/g, ''); add(a.at, k === 'no answer' ? 'we called, no answer' : `phone call, we spoke to them. Result: ${k}`); }
+      if (a.type === 'call') { const k = String(a.text).replace(/^Called: |\.$/g, ''); add(a.at, k === 'no answer' || cold ? 'we called, no answer' : `phone call, we spoke to them. Result: ${k}`); }
       else if (a.type === 'note' && /^Note: /.test(a.text)) add(a.at, 'owner’s private note after a call: ' + a.text.slice(6)); });
     S.followups.forEach(x => { if (x.clientId === c.id && x.id !== f.id && x.owner === 'me') { const n = x.memo || (x.send ? '' : x.note); if (n && n !== f.memo) add(x.createdAt, 'owner’s private note: ' + n); if (x.done && !x.closed && x.channel === 'Meeting') add(x.due, 'we had a meeting'); } });
     S.replies.forEach(r => { if (r.clientId === c.id) add(r.at, (r.out ? 'we wrote on WhatsApp: ' : 'they wrote on WhatsApp: ') + r.text); });
     S.msgs.forEach(m => { if (m.clientId === c.id && m.state === 'sent') add(m.doneAt, 'we wrote on WhatsApp: ' + msgText(m).replace(/ Reply here, or tell us.*$/, '')); });
     S.quotes.forEach(q => { if (q.clientId === c.id) add(q.sent || q.at, `quote ${q.sent ? 'sent' : 'made, not sent yet'}: ${q.service}, total ${inrFull(q.price)}`); });
     const old = String(c.notes || '').split('\n').filter(l => !/^\s*(area|rating|reviews?|type|google maps.*|address|has a website|no website listed)\s*(:|$)/i.test(l)).join(' '), memo = one(f.memo);
-    if (!L.length && !one(old) && !memo) return '';
+    if (!L.length && !one(old) && !memo && !cold) return '';
     L.sort((a, b) => a[0] - b[0]);
     return [`Client: ${one(c.name)}${c.contact ? ` (contact: ${one(c.contact)})` : ''}. Business type: ${one(c.category)}. Wants: ${one(c.service)}.`,
       one(old) && 'Older private note: ' + one(old).slice(0, 400), L.length ? 'What happened, oldest first:\n' + L.slice(-14).map(l => `- ${day(l[0])}: ${l[1]}`).join('\n') : 'What happened: nothing is written down.',
-      `Sent on: ${day(Math.max(f.due || 0, Date.now()))}`, (f.step || 1) > 1 && `This is message ${f.step}. They did not answer the earlier ones, so write something new and shorter.`, memo ? 'Private note for this follow-up: ' + memo : 'There is no private note for this follow-up. Check in about what you last talked about.'].filter(Boolean).join('\n');
+      cold && 'We have never spoken to them. Write to them as someone new: say we tried to call, and in one line what we can do for their business. Never say or hint that we talked.',
+      `Sent on: ${day(Math.max(f.due || 0, Date.now()))}`, (f.step || 1) > 1 && `This is message ${f.step}. They did not answer the earlier ones, so write something new and shorter.`, memo ? 'Private note for this follow-up: ' + memo : 'There is no private note for this follow-up.' + (cold ? '' : ' Check in about what you last talked about.')].filter(Boolean).join('\n');
   }
   function noMessages(id, on) { const c = client(id); if (!c) return; if (on) { openFus(id).filter(f => kindOf(f) === 'msg').forEach(toCall); c.noMsg = 1; } else delete c.noMsg; emit(); }
   function replyRead(id) { const r = S.replies.find(r => r.id === id); if (r) { r.done = 1; emit(); } }
@@ -636,7 +658,7 @@
       sweep(); return out;
     },
     written(R) { R.forEach(r => { const f = S.followups.find(f => f.id === r.id); if (!unwritten(f)) return; if (r.text) { f.note = r.text; f.ai = 'done'; delete f.aiTry; delete f.aiAt; } else { f.aiTry = (f.aiTry || 0) + 1; f.aiAt = Date.now() + 10 * 6e4; if (f.aiTry >= 4) f.ai = 'std'; } }); emit(); },
-    facts(id, memo, due) { const c = client(id); return c ? facts(c, { memo, due }) : null; },
+    facts(id, memo, due, up) { const c = client(id); return c ? facts(c, { memo, due, up }) : null; },
     /* once a day: yesterday's missed call-backs move to free days */
     tick() { const d = new Date(), k = d.toDateString(); sweep(); if (S.settings.auto.spread && d.getHours() >= OPEN_H && S.tickDay !== k && lateCalls(d.setHours(0, 0, 0, 0)).length) { S.tickDay = k; spread(); } },
     did, sweep, awake,
@@ -729,10 +751,11 @@
       }
     } else {
       remember(c, o.token);
+      const k = to === 'followup' && o.up === 0 ? 'notcontacted' : to; if (to === 'followup') picked(c, o.up); else if (to === 'contacted') picked(c, 1);
       /* moving a client you spoke to counts as a call, once per client per day */
       if (c.status !== to && spoke(to) && o.owner !== 'jarvis' && !o.send) {
         const x = S.calls.filter(x => x.clientId === id && !x.off && x.at >= dayStart(o)).pop();
-        if (x) x.k = to; else S.calls.push({ clientId: id, at: Date.now(), k: to, f: c.status === 'followup' || openFus(id).length ? 1 : 0 });
+        if (x) x.k = k; else S.calls.push({ clientId: id, at: Date.now(), k, f: c.status === 'followup' || openFus(id).length ? 1 : 0 });
       }
     }
     move(c, to, by);
@@ -989,7 +1012,7 @@
   const name = k => (STATUSES.find(s => s.k === k) || { n: k || '—' }).n;
 
   /* ---------- operations: the only way state changes. Same code runs in the browser and on the server. ---------- */
-  const OPS = { logCall, undoLast, countCalls, adoptFollowups, addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset, importClients,
+  const OPS = { logCall, undoLast, setPicked, countCalls, adoptFollowups, addClient, updateClient, setStatus, deleteClient, addFollowup, completeFollowup, reassign, removeFollowup, decide, setSetting, markRead, jarvisApply, importAll, reset, importClients,
     setKind, theyReplied, spread, undoSpread, dropLead, tryAgain, queueMsg, msgSent, msgBack, msgStop, msgEdit, noMessages, replyRead, jarvisOff, addProject, updateProject, addPayment, removePayment, deleteProject, saveQuote, callResult, replyStep, hideNumber, addLeads, leadArea, dropLeads, dealOk, haveInfo };
   function applyOp(nm, args) {
     if (!Object.prototype.hasOwnProperty.call(OPS, nm)) throw new Error('Unknown operation ' + nm);
@@ -1000,7 +1023,7 @@
     STATUSES, ORDER, LISTS, closed, spoke, texts, dated, dupFinder, dial, strays, callQueue, callsToday, DAY, HOUR, esc, inr, inrFull, time, date, when, rel, sameDay, name,
     get state() { return S; }, on: f => (subs.add(f), () => subs.delete(f)),
     client, clients, followups, nextFollowup, activity, alerts, stats,
-    BRAND, unwritten, waiting, kindOf, line, dateIn, TEMPLATES, STAGES, PLANS, SITE, RESULTS, retryTime, workday, threads, suggest, slots, deal, advance, lastQuote, off, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, span, hours, goal, monday, bestTime, today, ampm, srv,
+    BRAND, reach, unwritten, waiting, kindOf, line, dateIn, TEMPLATES, STAGES, PLANS, SITE, RESULTS, retryTime, workday, threads, suggest, slots, deal, advance, lastQuote, off, OPEN_H, SHUT_H, msgText, canMsg, noReply, lateCalls, nextPay, paid, balance, payDue, week, span, hours, goal, monday, bestTime, today, ampm, srv,
     jarvis: { queue: jarvisQueue }, exportAll, blank,
     applyOp, OPS: Object.keys(OPS),
     _set(state) { S = state; normalize(); },

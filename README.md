@@ -16,6 +16,7 @@ A day-to-day CRM for Infinity Web & Apps. It's built on the Pulse Bento design a
 - **Booking link** (`booking.html`): meeting hours, and the work and prices page
 - **Pages clients open, no sign-in:** `book.html` (pick a meeting time), `deal.html` (approve the quote, pay, send details), `work.html` (work and prices)
 - **Clients** (`clients.html`)
+- **Did they pick up?** Asked when you plan a follow-up. The follow-up then says "continue" or "pitch as new" (`reach()` in `assets/store.js`)
   - Status filters (Follow up also filters by call or message, and by date), search, one-tap status changes
   - Import leads from Excel, CSV, JSON or a pasted list; CSV export
 - **Analytics** (`analytics.html`): where the calls went (moving flow by result), up or down against the same days of the week before, best time to call, and the valuation goal against a steady climb. Counted from `settings.statsFrom`; past valuations are kept in `settings.valuation.log`
